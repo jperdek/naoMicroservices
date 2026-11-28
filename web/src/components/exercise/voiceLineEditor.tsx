@@ -14,7 +14,7 @@ export function VoiceLineEditor({ id, voice }: Props) {
   const dictationLabel = dictation === "recording" ? "Zastaviť diktovanie" : "Diktovať text";
 
   return (
-    <div className="px-3 pt-5 pb-3 flex flex-col gap-2">
+    <div className="pt-5 flex flex-col gap-2">
       <label htmlFor={id} className="text-xs font-medium text-foreground">
         Čo povie NAO
       </label>

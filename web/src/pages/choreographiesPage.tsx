@@ -96,7 +96,7 @@ export default function ChoreographiesPage() {
       )}
 
       {!loading && choreographies.map((c) => (
-        <Card key={c.id} className="flex-col gap-4 px-5 py-4 sm:flex-row sm:items-start">
+        <Card key={c.id} className="flex-col gap-4 p-(--layout-gap) sm:flex-row sm:items-start">
           <div className="min-w-0 flex-1 space-y-1.5">
             <NameInput name={c.name} label="Názov choreografie" onRename={(name) => rename(c.id, name)} className="w-full max-w-sm" />
             <MetaRow>

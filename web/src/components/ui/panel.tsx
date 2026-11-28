@@ -17,7 +17,7 @@ type Props = {
 // opened panel with title and close button, same look everywhere
 export function Panel({ title, description, onClose, closeDisabled, className, children }: Props) {
   return (
-    <Card className={cn("gap-5 px-6", className)}>
+    <Card className={cn("gap-5 p-(--layout-gap)", className)}>
       <div className="flex items-start gap-3">
         <div className="min-w-0">
           <p className="text-sm font-medium text-foreground tabular-nums">{title}</p>

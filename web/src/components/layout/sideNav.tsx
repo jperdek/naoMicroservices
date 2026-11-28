@@ -10,7 +10,7 @@ export function SideNav() {
 
   return (
     <aside className="hidden md:block sticky top-(--layout-gap) h-[calc(100vh-2*var(--layout-gap))] shrink-0">
-      <nav className="flex flex-col w-56 h-full rounded-base border bg-card px-3 py-6 gap-1 shadow-sm">
+      <nav className="flex flex-col w-56 h-full rounded-base border bg-card p-(--layout-gap) gap-1 shadow-sm">
         <p className="flex items-center gap-2 text-base font-semibold text-foreground px-3 mb-4">
           <Bot className="h-5 w-5 shrink-0" />
           NAO Cvičenia

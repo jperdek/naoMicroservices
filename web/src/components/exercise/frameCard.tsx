@@ -67,20 +67,21 @@ export function FrameCard({
       ].join(" ")}
     >
       {/* mobile: compact row */}
-      <div className="flex md:hidden items-center gap-3 px-3 py-2">
+      <div className="flex md:hidden items-center gap-3 p-(--layout-gap)">
         <FrameImage frame={frame} exerciseId={exerciseId} className="w-14 h-14 shrink-0 object-cover" />
         <span className="text-sm font-medium text-foreground tabular-nums">{position + 1}</span>
-        <div className="ml-auto">{menu}</div>
+        <div className="ml-auto -my-1.5 -mr-2">{menu}</div>
       </div>
 
       {/* desktop: vertical card */}
-      <div className="hidden md:flex flex-col h-full">
-        <div className="flex items-center gap-1 pl-3 pr-1.5 pt-1.5 pb-1">
+      <div className="hidden md:flex flex-col h-full p-(--layout-gap)">
+        {/* menu button pulled into padding, so its icon lines up with content edge */}
+        <div className="mb-3 flex items-center">
           <span className="text-sm font-medium text-foreground tabular-nums">{position + 1}</span>
-          <div className="ml-auto">{menu}</div>
+          <div className="ml-auto -my-1.5 -mr-2">{menu}</div>
         </div>
 
-        <div className="px-3 flex-1 fill-screen:min-h-0">
+        <div className="flex-1 fill-screen:min-h-0">
           <FrameImage frame={frame} exerciseId={exerciseId} className="w-full min-h-32 fill-screen:h-full fill-screen:min-h-0 fill-screen:object-cover" />
         </div>
 

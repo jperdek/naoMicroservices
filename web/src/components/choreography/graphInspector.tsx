@@ -38,7 +38,7 @@ export function GraphInspector({ graph, selection, exercises, onRename, onRename
     const initial = state.id === graph.initial_state;
     return (
       // name, facts and actions as three blocks
-      <Card className="gap-5 px-5 py-4">
+      <Card className="gap-5 p-(--layout-gap)">
         <NameInput name={state.label} label="Názov stavu" onRename={(label) => onRename(state.id, label)} />
         <div className="space-y-1.5">
           {exercise && (
@@ -102,7 +102,7 @@ export function GraphInspector({ graph, selection, exercises, onRename, onRename
 
   if (transition) {
     return (
-      <Card className="gap-2 px-5 py-4">
+      <Card className="gap-2 p-(--layout-gap)">
         <NameInput name={transition.label} label="Názov prechodu" onRename={(label) => onRenameTransition(transition.id, label)} />
         <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
           {stateLabel(graph, transition.from)}
@@ -114,7 +114,7 @@ export function GraphInspector({ graph, selection, exercises, onRename, onRename
   }
 
   return (
-    <Card className="px-5 py-4 text-xs leading-relaxed text-muted-foreground">
+    <Card className="p-(--layout-gap) text-xs leading-relaxed text-muted-foreground">
       Kliknite na stav alebo prechod pre detail. Dvojklik na stav otvorí jeho cvičenie.
     </Card>
   );

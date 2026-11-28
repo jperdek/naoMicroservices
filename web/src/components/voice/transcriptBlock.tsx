@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
-import { cn } from "@/lib/utils";
 
 type Props = {
   transcript?: string;
@@ -8,13 +7,12 @@ type Props = {
   result?: ReactNode;
   error?: string;
   actions?: ReactNode;
-  className?: string;
 };
 
 // Voice command outcome: what was said, what was recognized, actions
-export function TranscriptBlock({ transcript, pending, result, error, actions, className }: Props) {
+export function TranscriptBlock({ transcript, pending, result, error, actions }: Props) {
   return (
-    <div className={cn("flex flex-col gap-4", className)}>
+    <div className="flex flex-col gap-4">
       {transcript && (
         <Section label="Povedané">
           <p className="text-sm text-foreground">„{transcript}“</p>

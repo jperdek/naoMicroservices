@@ -108,7 +108,7 @@ export default function ExercisesPage() {
       )}
 
       {!loading && exercises.map((ex) => (
-        <Card key={ex.id} className="flex-col gap-4 px-5 py-4 sm:flex-row sm:items-start">
+        <Card key={ex.id} className="flex-col gap-4 p-(--layout-gap) sm:flex-row sm:items-start">
           <div className="min-w-0 flex-1 space-y-1.5">
             <ExerciseNameInput name={ex.name} onRename={(name) => renameExercise(ex.id, name)} className="w-full max-w-sm" />
 
