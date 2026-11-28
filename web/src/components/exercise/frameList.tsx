@@ -1,11 +1,12 @@
-import type { DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { GripVertical } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { FrameCard } from "@/components/editor/frameCard";
+import { FrameCard } from "@/components/exercise/frameCard";
 import { useDragReorder } from "@/hooks/useDragReorder";
 import type { StatusType } from "@/hooks/useStatus";
 import type { Frame } from "@/lib/frames";
 import type { PoseCommand } from "@/lib/poses";
+import { cn } from "@/lib/utils";
 
 type Props = {
   frames: Frame[];
@@ -23,6 +24,18 @@ type Props = {
 export function FrameList({ frames, exerciseId, poses, insertingAt, deletingAt, onInsert, onDelete, onReorder, showStatus }: Props) {
   const drag = useDragReorder(frames, onReorder);
 
+  // gap above horizontal scrollbar only when it is shown, otherwise cards reach bottom
+  const scroller = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setScrolls(el.scrollWidth > el.clientWidth));
+    observer.observe(el);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
+    return () => observer.disconnect();
+  }, []);
+
   // slot before or after card, by cursor side
   const dragOver = (e: DragEvent, i: number) => {
     e.preventDefault();
@@ -31,7 +44,8 @@ export function FrameList({ frames, exerciseId, poses, insertingAt, deletingAt, 
   };
 
   return (
-    <div className="space-y-3">
+    // fills screen like choreography graph, images shrink; basis-0 since page has only min-height
+    <div className="space-y-3 fill-screen:flex fill-screen:min-h-[420px] fill-screen:flex-1 fill-screen:basis-0 fill-screen:flex-col">
       <div className="flex items-center gap-2">
         <h2 className="text-sm font-medium text-foreground">Snímky</h2>
         <Badge variant="secondary" className="tabular-nums">{frames.length}</Badge>
@@ -41,8 +55,8 @@ export function FrameList({ frames, exerciseId, poses, insertingAt, deletingAt, 
         </p>
       </div>
 
-      <div className="overflow-x-auto overflow-y-auto pb-3">
-        <div className="flex flex-col md:flex-row items-stretch gap-(--layout-gap) md:min-w-max">
+      <div ref={scroller} className={cn("overflow-x-auto overflow-y-auto fill-screen:flex fill-screen:flex-1 fill-screen:basis-0 fill-screen:flex-col", scrolls && "pb-3")}>
+        <div className="flex flex-col md:flex-row items-stretch gap-(--layout-gap) md:min-w-max fill-screen:min-h-0 fill-screen:flex-1 fill-screen:basis-0">
           {frames.map((frame, i) => (
             <div key={`${frame.idx}-${i}`} className="flex items-stretch gap-(--layout-gap)">
               {drag.overSlot === i && (

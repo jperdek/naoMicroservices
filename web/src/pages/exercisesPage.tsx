@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Card } from "@/components/ui/card";
+import { Panel } from "@/components/ui/panel";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { MetaItem, MetaRow } from "@/components/ui/meta";
 import { ExerciseNameInput } from "@/components/exercise/exerciseNameInput";
 import { ConfirmDialog } from "@/components/ui/confirmDialog";
+import { DeleteButton } from "@/components/ui/deleteButton";
 import { EmptyState } from "@/components/ui/emptyState";
 import { LoadingState } from "@/components/ui/loadingState";
 import { exerciseDisplayName } from "@/lib/exerciseName";
@@ -13,23 +15,26 @@ import { StatusAlert } from "@/components/ui/statusAlert";
 import { Page } from "@/components/layout/page";
 import { useStatus } from "@/hooks/useStatus";
 import { pluralSk } from "@/lib/plural";
-import { api, ApiError } from "@/lib/api";
 import { failureText } from "@/lib/errors";
 import { formatDateTime } from "@/lib/date";
-import { listExercises, runExercise, updateExercise, type ExerciseSummary } from "@/lib/exercises";
-import { Loader2, Play, Trash2, Film, CalendarDays, Flame, FolderOpen, Upload } from "lucide-react";
+import { NewExerciseForm } from "@/components/exercise/newExerciseForm";
+import { useExerciseRun } from "@/hooks/useExerciseRun";
+import { deleteExercise, deleteFailureText, listExercises, updateExercise, type ExerciseRef, type ExerciseSummary } from "@/lib/exercises";
+import { Loader2, Play, Film, CalendarDays, Flame, ArrowUpRight, Dumbbell, Plus } from "lucide-react";
 
 export default function ExercisesPage() {
   const [exercises, setExercises] = useState<ExerciseSummary[]>([]);
   const [loading, setLoading]     = useState(true);
-  const { status, show: showStatus } = useStatus();
-  const [running, setRunning]     = useState<string | null>(null);
+  const { status, show: showStatus, clear: clearStatus } = useStatus();
   const [deleting, setDeleting]   = useState<string | null>(null);
   const [toDelete, setToDelete]   = useState<ExerciseSummary | null>(null);
+  const [creating, setCreating]   = useState(false);
+  const [createBusy, setCreateBusy] = useState(false);
   const navigate = useNavigate();
+  const { running, run } = useExerciseRun(showStatus);
 
+  // spinner only on first load, later reloads keep list visible
   const load = useCallback(async () => {
-    setLoading(true);
     try {
       setExercises(await listExercises());
     } catch (err) {
@@ -44,34 +49,13 @@ export default function ExercisesPage() {
   const handleDelete = async (id: string) => {
     setDeleting(id);
     try {
-      await api(`/exercise/${id}`, { method: "DELETE" });
+      await deleteExercise(id);
       setExercises((prev) => prev.filter((e) => e.id !== id));
       showStatus("success", "Cvičenie odstránené.");
     } catch (err) {
-      // 409: used in choreography, Slovak message from names instead of English server error
-      if (err instanceof ApiError && err.status === 409) {
-        const body = err.body as { choreographies?: { name: string }[] } | undefined;
-        const names = (body?.choreographies ?? []).map((c) => c.name).filter(Boolean);
-        showStatus("error", names.length > 0
-          ? `Cvičenie sa používa v choreografii: ${names.join(", ")}.`
-          : "Cvičenie sa používa v choreografii a nedá sa odstrániť.");
-      } else {
-        showStatus("error", failureText("Odstránenie zlyhalo", err));
-      }
+      showStatus("error", deleteFailureText(err));
     } finally {
       setDeleting(null);
-    }
-  };
-
-  const handleRun = async (id: string) => {
-    setRunning(id);
-    try {
-      await runExercise(id);
-      showStatus("success", "Cvičenie odoslané robotovi!");
-    } catch (err) {
-      showStatus("error", failureText("Spustenie zlyhalo", err));
-    } finally {
-      setRunning(null);
     }
   };
 
@@ -86,22 +70,41 @@ export default function ExercisesPage() {
     }
   };
 
+  // single file opens its editor, batch stays on list and refreshes it
+  const created = async (exercise: ExerciseRef, many: boolean) => {
+    if (!many) navigate(`/exercises/${exercise.id}`, { state: { created: true } });
+    else await load();
+    return true;
+  };
+
+  const newButton = (
+    <Button size="sm" onClick={() => setCreating(true)} disabled={creating}>
+      <Plus className="h-3.5 w-3.5" />
+      Nové cvičenie
+    </Button>
+  );
+
   return (
-    <Page title="Cvičenia" description="Všetky uložené cvičenia">
+    <Page title="Cvičenia" description="Cvičenia z videí, obrázkov a póz robota." actions={newButton}>
       <StatusAlert status={status} />
+
+      {creating && (
+        <Panel title="Nové cvičenie" onClose={() => setCreating(false)} closeDisabled={createBusy}>
+          <NewExerciseForm
+            submitLabel="Vytvoriť cvičenie"
+            onCreated={created}
+            onError={(action, err) => showStatus("error", failureText(action, err))}
+            onReject={() => showStatus("error", "Vyberte video alebo obrázok.")}
+            onSelect={clearStatus}
+            onBusyChange={setCreateBusy}
+          />
+        </Panel>
+      )}
 
       {loading && <LoadingState text="Načítavam cvičenia…" />}
 
-      {!loading && exercises.length === 0 && (
-        <EmptyState
-          text="Zatiaľ žiadne cvičenia."
-          action={
-            <Button size="sm" variant="outline" onClick={() => navigate("/upload")}>
-              <Upload className="h-3.5 w-3.5" />
-              Nahrať video
-            </Button>
-          }
-        />
+      {!loading && !creating && exercises.length === 0 && (
+        <EmptyState icon={Dumbbell} text="Zatiaľ žiadne cvičenia." action={newButton} />
       )}
 
       {!loading && exercises.map((ex) => (
@@ -126,29 +129,19 @@ export default function ExercisesPage() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            <Button size="sm" variant="outline" onClick={() => navigate(`/edit?id=${ex.id}`)}>
-              <FolderOpen className="h-3.5 w-3.5" />
-              Otvoriť
+            <Button size="sm" variant="outline" asChild>
+              <Link to={`/exercises/${ex.id}`}>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+                Otvoriť
+              </Link>
             </Button>
-            <Button size="sm" onClick={() => handleRun(ex.id)} disabled={running === ex.id}>
+            <Button size="sm" onClick={() => run(ex.id)} disabled={running === ex.id}>
               {running === ex.id
                 ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 : <Play className="h-3.5 w-3.5" />}
               Spustiť
             </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => setToDelete(ex)}
-              disabled={deleting === ex.id}
-              aria-label="Odstrániť cvičenie"
-              title="Odstrániť cvičenie"
-              className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-            >
-              {deleting === ex.id
-                ? <Loader2 className="h-4 w-4 animate-spin" />
-                : <Trash2 className="h-4 w-4" />}
-            </Button>
+            <DeleteButton label="Odstrániť cvičenie" deleting={deleting === ex.id} onClick={() => setToDelete(ex)} />
           </div>
         </Card>
       ))}

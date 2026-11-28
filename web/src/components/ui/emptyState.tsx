@@ -3,7 +3,7 @@ import { Film, type LucideIcon } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
-type Props = { text: string; action: ReactNode; icon?: LucideIcon; className?: string };
+type Props = { text: string; action?: ReactNode; icon?: LucideIcon; className?: string };
 
 // Card shown when there is nothing to list, with action to continue
 export function EmptyState({ text, action, icon: Icon = Film, className }: Props) {

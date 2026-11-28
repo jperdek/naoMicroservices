@@ -46,7 +46,7 @@ export function GraphInspector({ graph, selection, exercises, onRename, onRename
             <button
               type="button"
               onClick={() => onOpen(state.id)}
-              title="Otvoriť cvičenie v editore"
+              title="Otvoriť cvičenie"
               className="flex max-w-full items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground hover:underline"
             >
               <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
@@ -115,7 +115,7 @@ export function GraphInspector({ graph, selection, exercises, onRename, onRename
 
   return (
     <Card className="px-5 py-4 text-xs leading-relaxed text-muted-foreground">
-      Kliknite na stav alebo prechod pre detail. Dvojklik na stav ho otvorí v editore.
+      Kliknite na stav alebo prechod pre detail. Dvojklik na stav otvorí jeho cvičenie.
     </Card>
   );
 }

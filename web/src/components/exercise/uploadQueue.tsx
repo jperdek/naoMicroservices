@@ -1,6 +1,5 @@
-import { CircleAlert, CircleCheck, CircleDashed, Loader2, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { CircleAlert, CircleCheck, CircleDashed, Loader2 } from "lucide-react";
+import { Panel } from "@/components/ui/panel";
 
 // detail: full server text, shown on hover
 export type UploadItem = { file: File; status: "waiting" | "processing" | "done" | "error"; error?: string; detail?: string };
@@ -17,20 +16,7 @@ export function UploadQueue({ items, onClose }: { items: UploadItem[]; onClose: 
   const finished = items.filter((item) => item.status === "done" || item.status === "error").length;
 
   return (
-    <Card className="gap-3 px-6">
-      <div className="flex items-center gap-3">
-        <p className="text-sm font-medium text-foreground tabular-nums">Spracované {finished} / {items.length}</p>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="ml-auto -mr-2 shrink-0"
-          onClick={onClose}
-          disabled={finished < items.length}
-          aria-label="Zavrieť"
-        >
-          <X className="h-4 w-4" />
-        </Button>
-      </div>
+    <Panel title={`Spracované ${finished} / ${items.length}`} onClose={onClose} closeDisabled={finished < items.length} className="gap-3">
       <ul className="space-y-2">
         {items.map((item, index) => (
           <li key={index} className="space-y-0.5">
@@ -42,6 +28,6 @@ export function UploadQueue({ items, onClose }: { items: UploadItem[]; onClose: 
           </li>
         ))}
       </ul>
-    </Card>
+    </Panel>
   );
 }

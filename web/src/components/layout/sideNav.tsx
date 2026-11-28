@@ -1,6 +1,6 @@
 import { Link, useLocation } from "react-router-dom";
 import { Bot, Moon, Sun } from "lucide-react";
-import { NAV_ITEMS } from "@/lib/navigation";
+import { isNavActive, NAV_ITEMS } from "@/lib/navigation";
 import { useDarkTheme } from "@/hooks/useDarkTheme";
 
 // island: floating panel with gap from window edges, like JetBrains Islands theme
@@ -16,7 +16,7 @@ export function SideNav() {
           NAO Cvičenia
         </p>
         {NAV_ITEMS.map(({ path, icon: Icon, label }) => {
-          const active = location.pathname === path;
+          const active = isNavActive(path, location.pathname);
           return (
             <Link
               key={path}

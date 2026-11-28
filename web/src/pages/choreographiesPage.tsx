@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { CalendarDays, FolderOpen, Loader2, Plus, Trash2, Workflow } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { CalendarDays, ArrowUpRight, Loader2, Plus, Workflow } from "lucide-react";
 import { Page } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirmDialog";
+import { DeleteButton } from "@/components/ui/deleteButton";
 import { EmptyState } from "@/components/ui/emptyState";
 import { Input } from "@/components/ui/input";
 import { LoadingState } from "@/components/ui/loadingState";
 import { MetaItem, MetaRow } from "@/components/ui/meta";
 import { NameInput } from "@/components/ui/nameInput";
+import { Panel } from "@/components/ui/panel";
 import { StatusAlert } from "@/components/ui/statusAlert";
 import { ExerciseSelect } from "@/components/exercise/exerciseSelect";
 import { useStatus } from "@/hooks/useStatus";
@@ -103,21 +105,13 @@ export default function ChoreographiesPage() {
             </MetaRow>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Button size="sm" variant="outline" onClick={() => navigate(`/choreographies/${c.id}`)}>
-              <FolderOpen className="h-3.5 w-3.5" />
-              Otvoriť
+            <Button size="sm" variant="outline" asChild>
+              <Link to={`/choreographies/${c.id}`}>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+                Otvoriť
+              </Link>
             </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => setToDelete(c)}
-              disabled={deleting === c.id}
-              aria-label="Odstrániť choreografiu"
-              title="Odstrániť choreografiu"
-              className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-            >
-              {deleting === c.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-            </Button>
+            <DeleteButton label="Odstrániť choreografiu" deleting={deleting === c.id} onClick={() => setToDelete(c)} />
           </div>
         </Card>
       ))}
@@ -166,8 +160,7 @@ function CreateForm({ onCancel, onCreated, onError }: CreateFormProps) {
   };
 
   return (
-    <Card className="gap-4 px-6">
-      <p className="text-sm font-medium text-foreground">Nová choreografia</p>
+    <Panel title="Nová choreografia" onClose={onCancel} closeDisabled={saving} className="gap-4">
       <div className="flex flex-wrap gap-2">
         <Input className="max-w-xs" placeholder="Názov" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
         <ExerciseSelect
@@ -179,13 +172,12 @@ function CreateForm({ onCancel, onCreated, onError }: CreateFormProps) {
           emptyText="Najprv vytvorte cvičenie"
         />
       </div>
-      <div className="flex gap-2">
+      <div>
         <Button size="sm" onClick={create} disabled={saving || !name.trim() || !exerciseId}>
           {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           Vytvoriť
         </Button>
-        <Button size="sm" variant="outline" onClick={onCancel} disabled={saving}>Zrušiť</Button>
       </div>
-    </Card>
+    </Panel>
   );
 }
