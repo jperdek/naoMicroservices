@@ -5,25 +5,29 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
 type Props = {
-  onFile: (file: File) => void;
+  // only accepted files, single one unless multiple
+  onFiles: (files: File[]) => void;
   onReject: () => void;
   accept: string;
   formats: string;
+  multiple?: boolean;
 };
 
 // "video/*,image/*" style check; drag and drop bypasses the input accept filter
 const accepts = (file: File, accept: string) =>
   accept.split(",").some((type) => (type.endsWith("/*") ? file.type.startsWith(type.slice(0, -1)) : file.type === type));
 
-// Drop or click to pick file
-export function FileDropzone({ onFile, onReject, accept, formats }: Props) {
+// drop or click to pick file, several files when multiple
+export function FileDropzone({ onFiles, onReject, accept, formats, multiple }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
 
-  const pick = (file?: File) => {
-    if (!file) return;
-    if (accepts(file, accept)) onFile(file);
-    else onReject();
+  // wrong files reported, right ones still taken
+  const pick = (list: FileList | null) => {
+    const files = Array.from(list ?? []).slice(0, multiple ? undefined : 1);
+    const accepted = files.filter((file) => accepts(file, accept));
+    if (accepted.length < files.length) onReject();
+    if (accepted.length) onFiles(accepted);
   };
 
   return (
@@ -39,14 +43,14 @@ export function FileDropzone({ onFile, onReject, accept, formats }: Props) {
       onDrop={(e) => {
         e.preventDefault();
         setDragging(false);
-        pick(e.dataTransfer.files[0]);
+        pick(e.dataTransfer.files);
       }}
     >
       <div className="flex flex-col items-center justify-center gap-3 py-14 px-8 text-center">
         <Upload className="h-6 w-6 text-muted-foreground" />
         <div>
           <p className="text-sm font-medium text-foreground">Presuňte sem</p>
-          <p className="text-xs text-muted-foreground mt-0.5">alebo kliknite pre výber</p>
+          <p className="text-xs text-muted-foreground mt-0.5">{multiple ? "alebo kliknite pre výber, aj viac súborov naraz" : "alebo kliknite pre výber"}</p>
         </div>
         <Badge variant="secondary" className="text-xs">{formats}</Badge>
       </div>
@@ -54,9 +58,10 @@ export function FileDropzone({ onFile, onReject, accept, formats }: Props) {
         ref={inputRef}
         type="file"
         accept={accept}
+        multiple={multiple}
         className="hidden"
         onChange={(e) => {
-          pick(e.target.files?.[0]);
+          pick(e.target.files);
           e.target.value = "";
         }}
       />
