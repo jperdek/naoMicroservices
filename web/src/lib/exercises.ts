@@ -1,4 +1,5 @@
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { failureText } from "@/lib/errors";
 import { appendVideoRange, type VideoRange } from "@/lib/videoRange";
 
 // What exercise was built from, "poses" means robot commands only
@@ -22,8 +23,9 @@ export type ExerciseRef = Pick<ExerciseSummary, "id" | "name">;
 // Saved exercise fields changed from editor and exercise list
 type ExerciseUpdate = { name?: string; calories?: number; description?: string };
 
-// Video processing used by editor and choreography: one frame per second, at most 8 frames
-export const DEFAULT_VIDEO_SETTINGS = { fps: 1, maxFrames: 8 };
+// video processing chosen before upload, maxFrames null means whole range
+export type VideoSettings = { fps: number; maxFrames: number | null };
+export const DEFAULT_VIDEO_SETTINGS: VideoSettings = { fps: 1, maxFrames: 8 };
 
 // Exercise name from uploaded file name without extension
 export const nameFromFile = (file: File) => file.name.replace(/\.[^/.]+$/, "");
@@ -33,11 +35,23 @@ export const listExercises = () => api<ExerciseSummary[]>("/exercise/list");
 export const updateExercise = (id: string, fields: ExerciseUpdate) =>
   api(`/exercise/${id}/config`, { method: "PUT", json: fields });
 
+export const deleteExercise = (id: string) => api(`/exercise/${id}`, { method: "DELETE" });
+
+// 409: used in choreography, Slovak message from names instead of English server error
+export function deleteFailureText(err: unknown) {
+  if (!(err instanceof ApiError) || err.status !== 409) return failureText("Odstránenie zlyhalo", err);
+  const body = err.body as { choreographies?: { name: string }[] } | undefined;
+  const names = (body?.choreographies ?? []).map((c) => c.name).filter(Boolean);
+  return names.length > 0
+    ? `Cvičenie sa používa v choreografii: ${names.join(", ")}.`
+    : "Cvičenie sa používa v choreografii a nedá sa odstrániť.";
+}
+
 // no body, repetitions from exercise config
 export const runExercise = (id: string) => api(`/exercise/${id}/run`, { method: "POST" });
 
 // Exercise from video part, fields like name, fps, max_frames passed to translator as is
-export function createExerciseFromVideo(file: File, range: VideoRange | null, fields: Record<string, string | number> = {}) {
+function createExerciseFromVideo(file: File, range: VideoRange | null, fields: Record<string, string | number> = {}) {
   const form = new FormData();
   form.append("video", file);
   for (const [key, value] of Object.entries(fields)) form.append(key, String(value));
@@ -45,9 +59,18 @@ export function createExerciseFromVideo(file: File, range: VideoRange | null, fi
   return api<{ id: string }>("/exercise/from_video", { method: "POST", body: form });
 }
 
-export function createExerciseFromImage(file: File, name: string) {
+function createExerciseFromImage(file: File, name: string) {
   const form = new FormData();
   form.append("image", file);
   form.append("name", name);
   return api<{ id: string }>("/exercise/from_image", { method: "POST", body: form });
+}
+
+// one way to create exercise from file: video with settings, image as single frame, name from file
+export async function createExercise(file: File, range: VideoRange | null, { fps, maxFrames }: VideoSettings): Promise<ExerciseRef> {
+  const name = nameFromFile(file);
+  const { id } = file.type.startsWith("video/")
+    ? await createExerciseFromVideo(file, range, { name, fps, max_frames: maxFrames ?? -1 })
+    : await createExerciseFromImage(file, name);
+  return { id, name };
 }

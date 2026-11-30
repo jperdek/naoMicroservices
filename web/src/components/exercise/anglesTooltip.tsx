@@ -16,7 +16,7 @@ export function AnglesTooltip({ angles }: { angles: Record<string, number> }) {
   const count = Object.keys(angles).length;
 
   return (
-    <div className="px-3 pt-1.5 relative">
+    <div className="pt-1.5 relative">
       {count > 0 ? (
         <span
           className="text-[11px] text-muted-foreground underline decoration-dotted underline-offset-2 cursor-default hover:text-foreground transition-colors"
@@ -30,7 +30,7 @@ export function AnglesTooltip({ angles }: { angles: Record<string, number> }) {
       )}
       {open && count > 0 && (
         <div
-          className="absolute bottom-full left-3 mb-1 w-56 z-50 rounded-base border bg-popover text-popover-foreground shadow-lg p-2"
+          className="absolute bottom-full left-0 mb-1 w-56 z-50 rounded-base border bg-popover text-popover-foreground shadow-lg p-2"
           onMouseEnter={show}
           onMouseLeave={hide}
         >

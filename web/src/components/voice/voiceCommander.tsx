@@ -102,8 +102,8 @@ export function VoiceCommander() {
   }, []);
 
   return (
-    <Card className="shadow-lg overflow-hidden">
-      <div className="flex flex-col items-center gap-4 px-5 py-6">
+    <Card className="gap-(--layout-gap) overflow-hidden p-(--layout-gap) shadow-lg">
+      <div className="flex flex-col items-center gap-4 py-2">
         <MicButton listening={listening} onClick={listening ? stopListening : startListening} disabled={isProcessing} />
 
         <p className="text-xs text-muted-foreground">
@@ -113,7 +113,6 @@ export function VoiceCommander() {
 
       {transcript && (
         <TranscriptBlock
-          className="px-5 pb-6"
           transcript={transcript}
           pending={isInterpreting}
           error={!listening && detected.length === 0 ? "Nerozpoznala sa žiadna póza." : undefined}
@@ -144,7 +143,7 @@ export function VoiceCommander() {
       )}
 
       {queue.length > 0 && (
-        <div className="mx-5 mb-5">
+        <div>
           <p className="text-xs font-medium text-muted-foreground mb-2">Priebeh</p>
           <div className="flex flex-col gap-1.5">
             {queue.map((item) => (
@@ -189,7 +188,7 @@ export function VoiceCommander() {
       )}
 
       {!transcript && queue.length === 0 && (
-        <div className="flex flex-col gap-1.5 px-5 pb-6">
+        <div className="flex flex-col gap-1.5">
           <p className="text-xs font-medium text-muted-foreground">Dostupné pózy</p>
           <div className="flex flex-wrap gap-1.5">
             {Object.values(POSE_LABELS).map((name) => (

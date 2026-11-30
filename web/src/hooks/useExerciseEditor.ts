@@ -2,24 +2,23 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { askLlm, LLM_AVAILABLE } from "@/lib/llm";
 import { failureText } from "@/lib/errors";
-import { createExerciseFromVideo, runExercise, updateExercise } from "@/lib/exercises";
+import { updateExercise } from "@/lib/exercises";
 import { pluralSk } from "@/lib/plural";
 import { poseLabel, type PoseCommand } from "@/lib/poses";
-import type { VideoRange } from "@/lib/videoRange";
 import { motionSummary, normalizeFrame, type Frame, type RawFrame } from "@/lib/frames";
+import { useExerciseRun } from "@/hooks/useExerciseRun";
 import { useStatus } from "@/hooks/useStatus";
 
-export type UploadSettings = { fps: number; maxFrames: number };
-
-// Exercise in editor: frames, AI estimates and all backend calls
-export function useExerciseEditor(initialId: string | null) {
-  const [exerciseId, setExerciseId] = useState(initialId);
+// saved exercise in editor: frames, AI estimates and all backend calls, frame count shown only when just created
+export function useExerciseEditor(exerciseId: string, created = false) {
   const [frames, setFrames] = useState<Frame[]>([]);
   const [poses, setPoses] = useState<PoseCommand[]>([]);
-  const { status, show: showStatus, clear: clearStatus } = useStatus();
-  const [uploading, setUploading] = useState(false);
-  const [loadingFrames, setLoadingFrames] = useState(false);
-  const [running, setRunning] = useState(false);
+  const { status, show: showStatus } = useStatus();
+  // true from start, so empty state does not flash before first load
+  const [loadingFrames, setLoadingFrames] = useState(true);
+  // exercise could not be loaded at all, unlike exercise without frames
+  const [failed, setFailed] = useState(false);
+  const exerciseRun = useExerciseRun(showStatus);
   const [insertingAt, setInsertingAt] = useState<number | null>(null);
   const [deletingAt, setDeletingAt] = useState<number | null>(null);
   const [exerciseName, setExerciseName] = useState("");
@@ -30,7 +29,7 @@ export function useExerciseEditor(initialId: string | null) {
   // frame idx to pose name, for frames inserted from pose registry
   const [poseFrameMap, setPoseFrameMap] = useState<Record<number, string>>({});
 
-  const generateDescription = useCallback(async (id: string, frameList: Frame[]) => {
+  const generateDescription = useCallback(async (frameList: Frame[]) => {
     if (!frameList.length || !LLM_AVAILABLE) return;
     setDescLoading(true);
     try {
@@ -41,16 +40,16 @@ export function useExerciseEditor(initialId: string | null) {
       const desc = text?.trim();
       if (desc) {
         setDescription(desc);
-        await updateExercise(id, { description: desc });
+        await updateExercise(exerciseId, { description: desc });
       }
     } catch {
       // best-effort, errors not shown
     } finally {
       setDescLoading(false);
     }
-  }, []);
+  }, [exerciseId]);
 
-  const estimateCalories = useCallback(async (id: string, frameList: Frame[]) => {
+  const estimateCalories = useCallback(async (frameList: Frame[]) => {
     if (!frameList.length || !LLM_AVAILABLE) return;
     setCaloriesLoading(true);
     try {
@@ -61,48 +60,51 @@ export function useExerciseEditor(initialId: string | null) {
       const kcal = Number(estimate);
       if (!isNaN(kcal) && kcal > 0) {
         setCalories(kcal);
-        await updateExercise(id, { calories: kcal });
+        await updateExercise(exerciseId, { calories: kcal });
       }
     } catch {
       // best-effort, errors not shown
     } finally {
       setCaloriesLoading(false);
     }
-  }, []);
+  }, [exerciseId]);
 
-  // frames, then name and stored estimates, missing estimates generated
-  const loadFrames = useCallback(async (id: string, quiet = false): Promise<Frame[]> => {
+  // frames, then name and stored estimates, missing estimates generated; null when request failed
+  const loadFrames = useCallback(async (quiet = false): Promise<Frame[] | null> => {
     setLoadingFrames(true);
     try {
-      const data = await api<RawFrame[] | { frames?: RawFrame[] }>(`/exercise/${id}/frames`);
+      const data = await api<RawFrame[] | { frames?: RawFrame[] }>(`/exercise/${exerciseId}/frames`);
       const loaded = (Array.isArray(data) ? data : data.frames ?? []).map(normalizeFrame);
       setFrames(loaded);
       // rebuilt from server so stale entries for reused indices don't bleed through
       setPoseFrameMap(Object.fromEntries(
         loaded.filter((f) => f.pose_name).map((f) => [f.idx, f.pose_name!]),
       ));
-      api<{ name?: string; calories?: number; description?: string }>(`/exercise/${id}`)
+      api<{ name?: string; calories?: number; description?: string }>(`/exercise/${exerciseId}`)
         .then((cfg) => {
           if (cfg.name) setExerciseName(cfg.name);
           if (cfg.calories != null) setCalories(cfg.calories);
-          else estimateCalories(id, loaded);
+          else estimateCalories(loaded);
           if (cfg.description) setDescription(cfg.description);
-          else generateDescription(id, loaded);
+          else generateDescription(loaded);
         })
         .catch(() => {});
       if (!quiet) showStatus("success", `${pluralSk(loaded.length, "Načítaná", "Načítané", "Načítaných")} ${loaded.length} ${pluralSk(loaded.length, "snímka", "snímky", "snímok")}.`);
       return loaded;
     } catch (err) {
       showStatus("error", failureText("Načítanie snímok zlyhalo", err));
-      return [];
+      return null;
     } finally {
       setLoadingFrames(false);
     }
-  }, [showStatus, estimateCalories, generateDescription]);
+  }, [exerciseId, showStatus, estimateCalories, generateDescription]);
 
-  // exercise from ?id= loaded once on open
+  // first load or retry after failure
+  const reload = useCallback(async (quiet = false) => setFailed((await loadFrames(quiet)) === null), [loadFrames]);
+
+  // page keyed by id, loaded once on open
   useEffect(() => {
-    if (initialId) loadFrames(initialId);
+    reload(!created);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -116,46 +118,17 @@ export function useExerciseEditor(initialId: string | null) {
       .catch(() => {/* poses not critical at startup */});
   }, []);
 
-  const upload = useCallback(async (file: File, range: VideoRange | null, { fps, maxFrames }: UploadSettings) => {
-    setUploading(true);
-    clearStatus();
-    setFrames([]);
-    setExerciseId(null);
-    try {
-      const { id } = await createExerciseFromVideo(file, range, { fps, max_frames: maxFrames });
-      setExerciseId(id);
-      showStatus("info", "Cvičenie vytvorené. Načítavam snímky…");
-      await loadFrames(id);
-      return true;
-    } catch (err) {
-      showStatus("error", failureText("Nahranie zlyhalo", err));
-      return false;
-    } finally {
-      setUploading(false);
-    }
-  }, [showStatus, clearStatus, loadFrames]);
-
-  // back to upload zone for new video
-  const reset = () => {
-    setExerciseId(null);
-    setFrames([]);
-    clearStatus();
-    setExerciseName("");
-    setCalories(null);
-    setDescription(null);
-  };
-
   // position is index in sequence where new frame goes
   const insertPose = useCallback(async (position: number, poseName: string) => {
-    if (!exerciseId) return;
     setInsertingAt(position);
     const oldIdxs = new Set(frames.map((f) => f.idx));
     try {
       await api(`/exercise/${exerciseId}/frame/from_pose`, { method: "POST", json: { pose_name: poseName, position } });
-      const newFrames = await loadFrames(exerciseId, true);
+      const newFrames = await loadFrames(true);
+      if (!newFrames) return;
       const newFrame = newFrames.find((f) => !oldIdxs.has(f.idx));
       if (newFrame) setPoseFrameMap((prev) => ({ ...prev, [newFrame.idx]: poseName }));
-      generateDescription(exerciseId, newFrames);
+      generateDescription(newFrames);
       showStatus("success", `Póza „${poseLabel(poseName)}“ vložená.`);
     } catch (err) {
       showStatus("error", failureText("Vloženie zlyhalo", err));
@@ -165,13 +138,12 @@ export function useExerciseEditor(initialId: string | null) {
   }, [exerciseId, frames, loadFrames, generateDescription, showStatus]);
 
   const deleteFrame = useCallback(async (frameIdx: number) => {
-    if (!exerciseId) return;
     setDeletingAt(frameIdx);
     try {
       await api(`/exercise/${exerciseId}/frame/${frameIdx}`, { method: "DELETE" });
       const remaining = frames.filter((f) => f.idx !== frameIdx);
       setFrames(remaining);
-      generateDescription(exerciseId, remaining);
+      generateDescription(remaining);
       showStatus("success", "Snímka odstránená.");
     } catch (err) {
       showStatus("error", failureText("Odstránenie zlyhalo", err));
@@ -183,7 +155,6 @@ export function useExerciseEditor(initialId: string | null) {
   // new order shown at once, then saved
   const reorderFrames = useCallback(async (reordered: Frame[]) => {
     setFrames(reordered);
-    if (!exerciseId) return;
     try {
       await api(`/exercise/${exerciseId}/sequence`, { method: "PUT", json: { frame_sequence: reordered.map((f) => f.idx) } });
       showStatus("success", "Poradie uložené.");
@@ -194,7 +165,7 @@ export function useExerciseEditor(initialId: string | null) {
 
   // false when name was not saved
   const rename = useCallback(async (name: string) => {
-    if (!exerciseId || !name.trim()) return false;
+    if (!name.trim()) return false;
     try {
       await updateExercise(exerciseId, { name: name.trim() });
       setExerciseName(name.trim());
@@ -205,30 +176,15 @@ export function useExerciseEditor(initialId: string | null) {
     }
   }, [exerciseId, showStatus]);
 
-  const run = useCallback(async () => {
-    if (!exerciseId) return;
-    setRunning(true);
-    try {
-      await runExercise(exerciseId);
-      showStatus("success", "Cvičenie odoslané robotovi!");
-    } catch (err) {
-      showStatus("error", failureText("Spustenie zlyhalo", err));
-    } finally {
-      setRunning(false);
-    }
-  }, [exerciseId, showStatus]);
-
   return {
-    exerciseId,
     // pose name from registry wins over server value
     frames: frames.map((f) => ({ ...f, pose_name: poseFrameMap[f.idx] ?? f.pose_name })),
     poses,
     status,
     showStatus,
-    clearStatus,
-    uploading,
     loadingFrames,
-    running,
+    failed,
+    running: exerciseRun.running !== null,
     insertingAt,
     deletingAt,
     exerciseName,
@@ -236,13 +192,11 @@ export function useExerciseEditor(initialId: string | null) {
     caloriesLoading,
     description,
     descLoading,
-    loadFrames,
-    upload,
-    reset,
+    reload,
     insertPose,
     deleteFrame,
     reorderFrames,
     rename,
-    run,
+    run: () => exerciseRun.run(exerciseId),
   };
 }

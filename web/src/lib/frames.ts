@@ -44,6 +44,20 @@ export function normalizeFrame(frame: RawFrame, position: number): Frame {
   };
 }
 
+type Point = { x: number; y: number };
+const isPoint = (value: unknown): value is Point =>
+  typeof value === "object" && value !== null && typeof (value as Point).x === "number" && typeof (value as Point).y === "number";
+
+// middle of body box from keypoints (0..1 of image), cropped photo keeps it in view; null for pose frames without keypoints
+export function poseCenter(frame: Frame): Point | null {
+  const points = Object.values(frame.keypoints ?? {}).filter(isPoint);
+  if (!points.length) return null;
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  const xs = points.map((p) => clamp(p.x));
+  const ys = points.map((p) => clamp(p.y));
+  return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+}
+
 // Joint range of motion over all frames, prompt input for LLM
 export function motionSummary(frames: Frame[]) {
   const ranges: Record<string, { min: number; max: number }> = {};

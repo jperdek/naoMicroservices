@@ -13,13 +13,13 @@ type Props = {
   // resolves true when processed, file is then cleared so it is not sent twice
   onSubmit: (file: File, range: VideoRange | null) => Promise<boolean>;
   onSelect?: () => void;
-  // chosen file removed by user
-  onClear?: () => void;
   onReject: () => void;
+  // several files at once skip preview and go to parent as batch
+  onMany?: (files: File[]) => void;
 };
 
-// Drop zone, then chosen file with range for video or preview for image, then submit
-export function MediaUpload({ accept, formats, submitLabel, submitting, onSubmit, onSelect, onClear, onReject }: Props) {
+// drop zone, then chosen file with range for video or preview for image, then submit
+export function MediaUpload({ accept, formats, submitLabel, submitting, onSubmit, onSelect, onReject, onMany }: Props) {
   const { file, url, select, clear } = useSelectedFile();
   const [range, setRange] = useState<VideoRange | null>(null);
   const isVideo = file?.type.startsWith("video/");
@@ -36,12 +36,20 @@ export function MediaUpload({ accept, formats, submitLabel, submitting, onSubmit
   };
 
   if (!file || !url) {
-    return <FileDropzone onFile={choose} onReject={onReject} accept={accept} formats={formats} />;
+    return (
+      <FileDropzone
+        onFiles={(files) => (onMany && files.length > 1 ? onMany(files) : choose(files[0]))}
+        onReject={onReject}
+        accept={accept}
+        formats={formats}
+        multiple={!!onMany}
+      />
+    );
   }
   return (
     <SelectedFileCard
       file={file}
-      onClear={() => { reset(); onClear?.(); }}
+      onClear={reset}
       onSubmit={async () => { if (await onSubmit(file, range)) reset(); }}
       submitLabel={submitLabel}
       submitting={submitting}

@@ -33,19 +33,21 @@ function ChoreographyView({ id }: { id: string }) {
   const { run } = control;
   const [selection, setSelection] = useState<GraphSelection>(null);
   const [adding, setAdding] = useState(false);
+  const [addingBusy, setAddingBusy] = useState(false);
   const [toRemove, setToRemove] = useState<ChoreographyState | null>(null);
 
   const exerciseById = useMemo(() => new Map(exercises.map((e) => [e.id, e])), [exercises]);
   // state opened as its exercise
-  const openInEditor = (stateId: string) => {
+  const openExercise = (stateId: string) => {
     const state = graph?.states.find((s) => s.id === stateId);
-    if (state) navigate(`/edit?id=${state.exercise_id}`);
+    if (state) navigate(`/exercises/${state.exercise_id}`);
   };
 
   return (
     <Page
       title="Choreografia"
-      description="Rozložte stavy, nastavte počiatočný a otvorte stav v editore."
+      description="Rozložte stavy, nastavte počiatočný a spustite na robotovi."
+      back={{ to: "/choreographies", label: "Choreografie" }}
       fill
       actions={graph && (run ? (
         <Button size="sm" variant="outline" onClick={control.stop} disabled={control.sending}>
@@ -54,14 +56,14 @@ function ChoreographyView({ id }: { id: string }) {
         </Button>
       ) : (
         <>
-          <Button size="sm" variant={adding ? "secondary" : "outline"} onClick={() => setAdding((open) => !open)}>
+          <Button size="sm" variant={adding ? "secondary" : "outline"} onClick={() => setAdding((open) => !open)} disabled={addingBusy}>
             <Plus className="h-3.5 w-3.5" />
             Pridať stav
           </Button>
           <Button
             size="sm"
             onClick={() => { setAdding(false); setSelection(null); control.start(); }}
-            disabled={control.sending}
+            disabled={control.sending || addingBusy}
           >
             {control.sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
             Spustiť
@@ -81,6 +83,8 @@ function ChoreographyView({ id }: { id: string }) {
           onError={(action, err) => showStatus("error", failureText(action, err))}
           onReject={() => showStatus("error", "Vyberte video alebo obrázok.")}
           onClose={() => setAdding(false)}
+          busy={addingBusy}
+          onBusyChange={setAddingBusy}
         />
       )}
 
@@ -113,7 +117,7 @@ function ChoreographyView({ id }: { id: string }) {
                 selection={selection}
                 onSelect={setSelection}
                 onMove={choreography.moveState}
-                onOpen={openInEditor}
+                onOpen={openExercise}
                 run={run}
                 onSignal={control.signal}
                 onGoto={control.goto}
@@ -128,7 +132,7 @@ function ChoreographyView({ id }: { id: string }) {
                 exercises={exerciseById}
                 onRename={choreography.renameState}
                 onRenameTransition={choreography.renameTransition}
-                onOpen={openInEditor}
+                onOpen={openExercise}
                 onSetInitial={choreography.setInitialState}
                 onChangeExercise={choreography.changeExercise}
                 onDuplicate={choreography.duplicateState}

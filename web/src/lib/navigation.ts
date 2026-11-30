@@ -1,4 +1,4 @@
-import { Home, Upload, FilmIcon, Mic, Library, Workflow, type LucideIcon } from "lucide-react";
+import { Home, Mic, Dumbbell, Workflow, type LucideIcon } from "lucide-react";
 
 type NavItem = { path: string; icon: LucideIcon; label: string; description?: string };
 
@@ -6,28 +6,10 @@ type NavItem = { path: string; icon: LucideIcon; label: string; description?: st
 export const NAV_ITEMS: NavItem[] = [
   { path: "/", icon: Home, label: "Domov" },
   {
-    path: "/upload",
-    icon: Upload,
-    label: "Nahranie",
-    description: "Nahrajte video alebo obrázok a vytvorte z neho cvičenie.",
-  },
-  {
-    path: "/edit",
-    icon: FilmIcon,
-    label: "Editor",
-    description: "Nahrajte video pre extrakciu snímok, zoraďte ich, vložte pomenované pózy a spustite celú sekvenciu na robotovi.",
-  },
-  {
-    path: "/voice",
-    icon: Mic,
-    label: "Hlasové príkazy",
-    description: "Ovládajte robota NAO hlasom. Povedzte názov pózy a robot ju okamžite vykoná.",
-  },
-  {
     path: "/exercises",
-    icon: Library,
+    icon: Dumbbell,
     label: "Cvičenia",
-    description: "Prehliadajte, premenúvajte, mažte a spúšťajte uložené cvičenia.",
+    description: "Vytvorte cvičenie z videa alebo obrázka, upravte jeho snímky a spustite ho na robotovi.",
   },
   {
     path: "/choreographies",
@@ -35,4 +17,14 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Choreografie",
     description: "Spojte cvičenia do grafu stavov s prechodmi medzi nimi.",
   },
+  {
+    path: "/voice",
+    icon: Mic,
+    label: "Hlasové príkazy",
+    description: "Ovládajte robota hlasom. Povedzte názov pózy a robot ju okamžite vykoná.",
+  },
 ];
+
+// item stays active on its object pages, e.g. /exercises/:id
+export const isNavActive = (path: string, pathname: string) =>
+  pathname === path || (path !== "/" && pathname.startsWith(`${path}/`));
