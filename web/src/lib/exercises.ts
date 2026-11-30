@@ -6,6 +6,7 @@ export type ExerciseSource = "video" | "image" | "poses";
 
 export type ExerciseSummary = {
   id: string;
+  invalid_schema: boolean;
   name: string;
   frame_count: number;
   created_at: string;
