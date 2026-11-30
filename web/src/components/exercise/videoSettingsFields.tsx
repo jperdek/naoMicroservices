@@ -47,8 +47,8 @@ function NumberField({ label, max, value, onChange, placeholder, disabled }: Fie
 
   const change = (next: string) => {
     setText(next);
-    const number = Math.round(Number(next));
-    onChange(next.trim() === "" || !number ? null : Math.max(1, Math.min(max, number)));
+    // only empty field means no value, 0 and other numbers clamped to 1..max
+    onChange(next.trim() === "" ? null : Math.max(1, Math.min(max, Math.round(Number(next)) || 1)));
   };
 
   return (
