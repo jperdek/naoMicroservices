@@ -31,6 +31,20 @@ Version 1 fields:
 - Additional properties are allowed so existing custom config fields remain
   preserved.
 
+Validation:
+
+- Schema validation rejects invalid exercise configs during creation and updates,
+  before writing the config. Frame changes validate the existing config before
+  changing frame files. Validation failures return HTTP 400 with error details.
+- Config reads and successful updates return a computed `invalid_schema` boolean.
+  A schema mismatch does not reject a read. Updating config fields can repair an
+  invalid config if the resulting config satisfies the schema. Existing route
+  checks for update fields and frame references still apply.
+- Exercise lists include invalid configs with `invalid_schema: true` and safe
+  defaults for malformed summary fields. Malformed JSON and non-object configs
+  return an invalid placeholder with the directory ID when opened.
+- `invalid_schema` is response metadata and is never written to `config.json`.
+
 Version handling:
 
 - If an older config has no `schema_version`, the service treats it as version
@@ -73,6 +87,8 @@ Transition fields:
 
 Validation and version handling:
 
+- Both creation and replacement validate the choreography schema and graph
+  relationships. Invalid requests return HTTP 400 without changing stored files.
 - If `schema_version` is missing on create/update requests or in a stored
   document, the service treats it as version `1`.
 - Newly written choreography files store `schema_version: 1` explicitly.

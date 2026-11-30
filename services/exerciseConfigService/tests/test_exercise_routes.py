@@ -55,7 +55,9 @@ class ExerciseRoutes(OfflineCase):
         self.assertEqual(created["name"], "Arm wave")
         self.assertEqual(created["pose_engine"], "mediapipe")
         self.assertEqual(created["frame_sequence"], [0, 1])
+        self.assertFalse(created["invalid_schema"])
         self.assertTrue((directory / "config.json").is_file())
+        self.assertNotIn("invalid_schema", json.loads((directory / "config.json").read_text()))
         self.assertTrue((directory / "frames/frame_000.json").is_file())
 
         fetched = self.client.get(f"/exercise/{exercise_id}")
@@ -65,6 +67,7 @@ class ExerciseRoutes(OfflineCase):
         self.assertEqual(len(listed.json), 1)
         self.assertEqual(listed.json[0]["id"], exercise_id)
         self.assertEqual(listed.json[0]["frame_count"], 2)
+        self.assertFalse(listed.json[0]["invalid_schema"])
 
         updated = self.client.put(f"/exercise/{exercise_id}/config", json={
             "name": "New name", "repetitions": 3, "calories": 12.5,
@@ -205,16 +208,157 @@ class ExerciseRoutes(OfflineCase):
         path.write_text(json.dumps(legacy))
 
         base = f"/exercise/{created.json['id']}"
-        self.assertEqual(self.client.get(base).json["schema_version"], 1)
+        fetched = self.client.get(base).json
+        self.assertEqual(fetched["schema_version"], 1)
+        self.assertFalse(fetched["invalid_schema"])
+        self.assertEqual(json.loads(path.read_text()), legacy)
         updated = self.client.put(f"{base}/config", json={"name": "Renamed", "repetitions": 3})
         self.assertEqual(updated.status_code, 200)
         persisted = json.loads(path.read_text())
-        self.assertEqual(persisted, updated.json)
+        self.assertEqual({**persisted, "invalid_schema": False}, updated.json)
+        self.assertNotIn("invalid_schema", persisted)
         self.assertEqual(persisted["schema_version"], 1)
         self.assertEqual(persisted["source"], "video")
         self.assertEqual(persisted["custom_field"], legacy["custom_field"])
         storage.EXERCISE_CONFIG_VALIDATOR.validate(persisted)
         self.assertEqual(self.client.get("/exercise/list").json[0]["source"], "video")
+
+    def test_invalid_configs_remain_readable_listed_and_deletable(self):
+        valid = self.create_exercise()
+        cases = {
+            "missing field": {key: value for key, value in valid.items() if key != "pose_engine"},
+            "missing ID": {key: value for key, value in valid.items() if key != "id"},
+            "unsupported version": {**valid, "schema_version": 2},
+            "wrong field types": {
+                **valid, "id": [], "name": {}, "frame_sequence": None,
+                "created_at": 42, "pose_engine": {}, "repetitions": [],
+                "calories": {}, "description": [], "source": {},
+            },
+            "non-object": [],
+            "null": None,
+            "malformed JSON": '{"name":',
+        }
+        for case, config in cases.items():
+            with self.subTest(case=case):
+                created = self.create_exercise()
+                exercise_id = created["id"]
+                path = self.root / exercise_id / "config.json"
+                content = config if case == "malformed JSON" else json.dumps(config)
+                path.write_text(content)
+
+                fetched = self.client.get(f"/exercise/{exercise_id}")
+                self.assertEqual(fetched.status_code, 200)
+                self.assertTrue(fetched.json["invalid_schema"])
+                if isinstance(config, dict):
+                    self.assertEqual(fetched.json, {
+                        **config, "id": config.get("id", exercise_id), "invalid_schema": True,
+                    })
+                else:
+                    self.assertEqual(fetched.json, {"id": exercise_id, "invalid_schema": True})
+
+                listed = self.client.get("/exercise/list")
+                self.assertEqual(listed.status_code, 200)
+                summaries = {item["id"]: item for item in listed.json}
+                self.assertEqual(set(summaries), {valid["id"], exercise_id})
+                self.assertFalse(summaries[valid["id"]]["invalid_schema"])
+                self.assertTrue(summaries[exercise_id]["invalid_schema"])
+                self.assertEqual(path.read_text(), content)
+                self.assertEqual(self.client.delete(f"/exercise/{exercise_id}").status_code, 200)
+
+    def test_invalid_updates_are_rejected_without_changing_files(self):
+        exercise_id = self.create_exercise()["id"]
+        base = f"/exercise/{exercise_id}"
+        path = self.root / exercise_id / "config.json"
+        original = path.read_bytes()
+
+        for body in ({"name": 42}, {"name": ""}, {"repetitions": True}):
+            with self.subTest(body=body):
+                rejected = self.client.put(f"{base}/config", json=body)
+                self.assertEqual(rejected.status_code, 400)
+                self.assertEqual(rejected.json["error"], "invalid exercise config")
+                self.assertIn("detail", rejected.json)
+                self.assertEqual(path.read_bytes(), original)
+
+        for sequence in (["0"], [0.5], [True], [-1]):
+            with self.subTest(sequence=sequence):
+                rejected = self.client.put(f"{base}/sequence", json={"frame_sequence": sequence})
+                self.assertEqual(rejected.status_code, 400)
+                self.assertEqual(rejected.json["error"], "invalid exercise config")
+                self.assertEqual(path.read_bytes(), original)
+        self.assertFalse(self.client.get(base).json["invalid_schema"])
+
+    def test_invalid_stored_config_blocks_changes_until_repaired(self):
+        exercise_id = self.create_exercise()["id"]
+        base = f"/exercise/{exercise_id}"
+        directory = self.root / exercise_id
+        path = directory / "config.json"
+        config = json.loads(path.read_text())
+        config["name"] = 42
+        path.write_text(json.dumps(config))
+        (directory / "frames/frame_001.png").write_bytes(b"frame preview")
+        original_files = {
+            file.relative_to(directory): file.read_bytes()
+            for file in directory.rglob("*") if file.is_file()
+        }
+        requests_to_test = (
+            ("PUT", f"{base}/config", {"repetitions": 2}),
+            ("PUT", f"{base}/sequence", {"frame_sequence": [1, 0]}),
+            ("PUT", f"{base}/frame/0", {"nao_angles": [0.9]}),
+            ("POST", f"{base}/frame", {"keypoints": {}, "nao_angles": [0.5]}),
+            ("POST", f"{base}/frame/from_pose", {"pose_name": "wave", "position": 1}),
+            ("DELETE", f"{base}/frame/1", None),
+        )
+        pose = {"name": "wave", "description": "Wave", "angles": [0.7, 0.8]}
+        with patch.object(exercise.requests, "get", return_value=response(pose)):
+            for method, url, body in requests_to_test:
+                with self.subTest(method=method, url=url):
+                    rejected = self.client.open(url, method=method, json=body)
+                    self.assertEqual(rejected.status_code, 400)
+                    self.assertEqual(rejected.json["error"], "invalid exercise config")
+                    self.assertEqual({
+                        file.relative_to(directory): file.read_bytes()
+                        for file in directory.rglob("*") if file.is_file()
+                    }, original_files)
+
+        self.assertTrue(self.client.get(base).json["invalid_schema"])
+        repaired = self.client.put(f"{base}/config", json={"name": "Repaired"})
+        self.assertEqual(repaired.status_code, 200)
+        self.assertFalse(repaired.json["invalid_schema"])
+        self.assertFalse(self.client.get(base).json["invalid_schema"])
+        self.assertNotIn("invalid_schema", json.loads(path.read_text()))
+
+        sequence = self.client.put(f"{base}/sequence", json={"frame_sequence": [1, 0]})
+        self.assertEqual(sequence.status_code, 200)
+        self.assertFalse(sequence.json["invalid_schema"])
+
+    def test_schema_status_is_recomputed_and_not_persisted(self):
+        exercise_id = self.create_exercise()["id"]
+        path = self.root / exercise_id / "config.json"
+        config = json.loads(path.read_text())
+        config["invalid_schema"] = True
+        path.write_text(json.dumps(config))
+
+        self.assertFalse(self.client.get(f"/exercise/{exercise_id}").json["invalid_schema"])
+        updated = self.client.put(f"/exercise/{exercise_id}/config", json={"name": "Renamed"})
+        self.assertEqual(updated.status_code, 200)
+        self.assertFalse(updated.json["invalid_schema"])
+        self.assertNotIn("invalid_schema", json.loads(path.read_text()))
+
+    def test_unreadable_configs_reject_updates_without_changing_files(self):
+        exercise_id = self.create_exercise()["id"]
+        base = f"/exercise/{exercise_id}"
+        path = self.root / exercise_id / "config.json"
+        for content in ("[]", "null", '{"name":'):
+            with self.subTest(content=content):
+                path.write_text(content)
+                for endpoint, body in (
+                    ("config", {"name": "Changed"}),
+                    ("sequence", {"frame_sequence": [0]}),
+                ):
+                    rejected = self.client.put(f"{base}/{endpoint}", json=body)
+                    self.assertEqual(rejected.status_code, 400)
+                    self.assertEqual(rejected.json["error"], "invalid exercise config")
+                    self.assertEqual(path.read_text(), content)
 
     def test_schema_rejects_invalid_configs_before_creating_files(self):
         for fields in ({"pose_engine": "unknown", "source": "image"}, {"name": 42}):

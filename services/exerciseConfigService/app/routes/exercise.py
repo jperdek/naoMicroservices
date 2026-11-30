@@ -32,6 +32,11 @@ VOICE_COMMAND_API_URL = "http://%s:8000" % service_host("voicecommandapi")
 exercise_bp = Blueprint("exercise", __name__, url_prefix="/exercise")
 
 
+@exercise_bp.errorhandler(ValidationError)
+def invalid_exercise_config(error):
+    return jsonify({"error": "invalid exercise config", "detail": error.message}), 400
+
+
 def _is_seconds(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
 
@@ -118,18 +123,15 @@ def create():
     if source is not None and source not in SOURCES:
         return jsonify({"error": f"'source' must be one of {', '.join(SOURCES)}"}), 400
 
-    try:
-        config = create_exercise(
-            name=name,
-            frames=frames,
-            pose_engine=pose_engine,
-            media_bytes=media_bytes,
-            media_ext=media_ext,
-            video_range=video_range,
-            source=source,
-        )
-    except ValidationError as e:
-        return jsonify({"error": "invalid exercise config", "detail": e.message}), 400
+    config = create_exercise(
+        name=name,
+        frames=frames,
+        pose_engine=pose_engine,
+        media_bytes=media_bytes,
+        media_ext=media_ext,
+        video_range=video_range,
+        source=source,
+    )
     return jsonify(config), 201
 
 
@@ -196,10 +198,7 @@ def patch_config(exercise_id):
     if description is not None:
         description = str(description)[:500]
 
-    try:
-        cfg = update_config(exercise_id, name=name, repetitions=repetitions, calories=calories, description=description)
-    except ValidationError as e:
-        return jsonify({"error": "invalid exercise config", "detail": e.message}), 400
+    cfg = update_config(exercise_id, name=name, repetitions=repetitions, calories=calories, description=description)
     return jsonify(cfg), 200
 
 
@@ -239,8 +238,6 @@ def patch_sequence(exercise_id):
         cfg = update_sequence(exercise_id, seq)
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
-    except ValidationError as e:
-        return jsonify({"error": "invalid exercise config", "detail": e.message}), 400
     return jsonify(cfg), 200
 
 

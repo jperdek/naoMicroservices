@@ -183,11 +183,18 @@ class ChoreographyRoutes(OfflineCase):
 
         self.assertEqual(self.client.post("/choreography/create", data="not json").status_code, 400)
 
-        # a valid choreography followed by an invalid PUT must not change the stored data
+        # Every invalid replacement must leave the stored graph and timestamps intact.
         created = self.client.post("/choreography/create", json=base_doc).json
         choreography_id = created["id"]
-        bad_put = self.client.put(f"/choreography/{choreography_id}", json={**base_doc, "initial_state": None})
-        self.assertEqual(bad_put.status_code, 400)
+        path = self.root / "_choreographies" / f"{choreography_id}.json"
+        original = path.read_bytes()
+        for description, doc in invalid_docs.items():
+            with self.subTest(update=description):
+                rejected = self.client.put(f"/choreography/{choreography_id}", json=doc)
+                self.assertEqual(rejected.status_code, 400)
+                self.assertEqual(rejected.json["error"], "invalid choreography")
+                self.assertTrue(rejected.json["errors"])
+                self.assertEqual(path.read_bytes(), original)
         self.assertEqual(self.client.get(f"/choreography/{choreography_id}").json, created)
 
     def test_unknown_or_malformed_id_returns_404(self):
