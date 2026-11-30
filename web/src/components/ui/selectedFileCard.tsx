@@ -19,7 +19,7 @@ export function SelectedFileCard({ file, onClear, onSubmit, submitLabel, submitt
   const Icon = isVideo ? Film : ImageIcon;
 
   return (
-    <Card className="gap-4 px-6">
+    <Card className="gap-4 p-(--layout-gap)">
       <div className="flex items-start gap-3">
         <Icon className="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground" />
         <div className="min-w-0">

@@ -16,7 +16,7 @@ export function RunPanel({ graph, run, sending, onSignal }: Props) {
   const waiting = run.status === "waiting";
 
   return (
-    <Card className="gap-4 px-5 py-4">
+    <Card className="gap-4 p-(--layout-gap)">
       <div className="space-y-1">
         <p className="text-sm font-medium text-foreground">{stateLabel(graph, run.state_id)}</p>
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">

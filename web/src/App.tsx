@@ -1,9 +1,8 @@
 import { lazy, Suspense } from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, useSearchParams } from "react-router-dom";
 import MainPage from "@/pages/mainPage";
-import EditorPage from "@/pages/editorPage";
+import ExercisePage from "@/pages/exercisePage";
 import ExercisesPage from "@/pages/exercisesPage";
-import UploadPage from "@/pages/uploadPage";
 import VoicePage from "@/pages/voicePage";
 import { SideNav } from "@/components/layout/sideNav";
 import { BottomNav } from "@/components/layout/bottomNav";
@@ -11,6 +10,12 @@ import { BottomNav } from "@/components/layout/bottomNav";
 // graph pages bring React Flow, loaded only when opened
 const ChoreographiesPage = lazy(() => import("@/pages/choreographiesPage"));
 const ChoreographyPage = lazy(() => import("@/pages/choreographyPage"));
+
+// old editor links /edit?id= lead to exercise page
+function EditRedirect() {
+  const id = useSearchParams()[0].get("id");
+  return <Navigate to={id ? `/exercises/${encodeURIComponent(id)}` : "/exercises"} replace />;
+}
 
 function App() {
   return (
@@ -20,10 +25,11 @@ function App() {
         <Suspense>
           <Routes>
             <Route path="/" element={<MainPage />} />
-            <Route path="/upload" element={<UploadPage />} />
             <Route path="/voice" element={<VoicePage />} />
             <Route path="/exercises" element={<ExercisesPage />} />
-            <Route path="/edit" element={<EditorPage />} />
+            <Route path="/exercises/:id" element={<ExercisePage />} />
+            <Route path="/edit" element={<EditRedirect />} />
+            <Route path="/upload" element={<Navigate to="/exercises" replace />} />
             <Route path="/choreographies" element={<ChoreographiesPage />} />
             <Route path="/choreographies/:id" element={<ChoreographyPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

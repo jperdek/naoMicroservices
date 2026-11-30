@@ -1,0 +1,106 @@
+import { useEffect, useState } from "react";
+import { Dumbbell, Loader2, Mic, Play } from "lucide-react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/emptyState";
+import { LoadingState } from "@/components/ui/loadingState";
+import { StatusAlert } from "@/components/ui/statusAlert";
+import { Page } from "@/components/layout/page";
+import { ExerciseInfo } from "@/components/exercise/exerciseInfo";
+import { FrameList } from "@/components/exercise/frameList";
+import { VoiceEditPanel } from "@/components/exercise/voiceEditPanel";
+import { useExerciseEditor } from "@/hooks/useExerciseEditor";
+
+// keyed by id, so frames and panels start fresh for each exercise
+export default function ExercisePage() {
+  const { id = "" } = useParams();
+  const created = (useLocation().state as { created?: boolean } | null)?.created === true;
+  return <ExerciseView key={id} id={id} created={created} />;
+}
+
+// saved exercise: frame editing, voice poses and run on robot
+function ExerciseView({ id, created }: { id: string; created: boolean }) {
+  const editor = useExerciseEditor(id, created);
+  // flag cleared from history, so reload and return do not show it again
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (created) navigate(".", { replace: true, state: null });
+  }, [created, navigate]);
+  const [voiceEditOpen, setVoiceEditOpen] = useState(false);
+  const { frames, loadingFrames, failed } = editor;
+  const hasFrames = frames.length > 0;
+  // spinner only on first load, refresh after pose insert keeps frames on screen
+  const opening = loadingFrames && !hasFrames;
+
+  return (
+    <Page
+      title="Cvičenie"
+      description="Upravte snímky, vložte pózy a spustite na robotovi."
+      back={{ to: "/exercises", label: "Cvičenia" }}
+      fill
+      actions={
+        <>
+          <Button size="sm" variant={voiceEditOpen ? "secondary" : "outline"} onClick={() => setVoiceEditOpen((open) => !open)} disabled={!hasFrames}>
+            <Mic className="h-3.5 w-3.5" />
+            Hlasová úprava
+          </Button>
+          <Button size="sm" onClick={editor.run} disabled={editor.running || !hasFrames}>
+            {editor.running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+            Spustiť
+          </Button>
+        </>
+      }
+    >
+      <StatusAlert status={editor.status} />
+
+      {voiceEditOpen && (
+        <VoiceEditPanel
+          poses={editor.poses}
+          frameCount={frames.length}
+          onInsert={editor.insertPose}
+          onClose={() => setVoiceEditOpen(false)}
+        />
+      )}
+
+      {!failed && !opening && (
+        <ExerciseInfo
+          name={editor.exerciseName}
+          onRename={editor.rename}
+          calories={editor.calories}
+          caloriesLoading={editor.caloriesLoading}
+          description={editor.description}
+          descLoading={editor.descLoading}
+        />
+      )}
+
+      {opening && <LoadingState text="Načítavam snímky…" className="fill-screen:flex-1" />}
+
+      {!opening && failed && (
+        <EmptyState
+          className="fill-screen:flex-1"
+          icon={Dumbbell}
+          text="Cvičenie sa nepodarilo načítať."
+          action={<Button variant="outline" size="sm" onClick={() => editor.reload()}>Skúsiť znova</Button>}
+        />
+      )}
+
+      {!failed && hasFrames && (
+        <FrameList
+          frames={frames}
+          exerciseId={id}
+          poses={editor.poses}
+          insertingAt={editor.insertingAt}
+          deletingAt={editor.deletingAt}
+          onInsert={editor.insertPose}
+          onDelete={editor.deleteFrame}
+          onReorder={editor.reorderFrames}
+          showStatus={editor.showStatus}
+        />
+      )}
+
+      {!loadingFrames && !failed && !hasFrames && (
+        <EmptyState className="fill-screen:flex-1" text="Cvičenie nemá žiadne snímky." action={null} />
+      )}
+    </Page>
+  );
+}

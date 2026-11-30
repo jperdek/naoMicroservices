@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Check, X } from "lucide-react";
+import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Panel } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import { AiBadge } from "@/components/voice/aiBadge";
 import { MicButton } from "@/components/voice/micButton";
@@ -55,19 +55,17 @@ export function VoiceEditPanel({ poses, frameCount, onInsert, onClose }: Props) 
   const reset = () => { setPhase("idle"); setParsed(null); resetTranscript(); setPickedPose(""); };
 
   return (
-    <Card className="gap-4 px-6">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-foreground">Hlasová úprava</p>
-          <p className="text-xs text-muted-foreground mt-0.5 flex flex-wrap items-center gap-2">
-            <span>Povedzte napr. <span className="italic">„vlož drep za snímku 3“</span>.</span>
-            <AiBadge />
-          </p>
-        </div>
-        <Button variant="ghost" size="icon-sm" className="ml-auto -mt-1 -mr-2 shrink-0" onClick={onClose} aria-label="Zavrieť">
-          <X className="h-4 w-4" />
-        </Button>
-      </div>
+    <Panel
+      title="Hlasová úprava"
+      description={
+        <span className="flex flex-wrap items-center gap-2">
+          <span>Povedzte napr. <span className="italic">„vlož drep za snímku 3“</span>.</span>
+          <AiBadge />
+        </span>
+      }
+      onClose={onClose}
+      className="gap-4"
+    >
 
       <div className="flex flex-col items-center gap-2 py-2">
         <MicButton size="md" listening={listening} onClick={listening ? stopListening : startListening} />
@@ -122,6 +120,6 @@ export function VoiceEditPanel({ poses, frameCount, onInsert, onClose }: Props) 
           }
         />
       )}
-    </Card>
+    </Panel>
   );
 }

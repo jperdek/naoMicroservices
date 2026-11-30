@@ -1,10 +1,9 @@
 import { useState, type DragEvent } from "react";
-import { GripVertical } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/confirmDialog";
-import { AnglesTooltip } from "@/components/editor/anglesTooltip";
-import { FrameImage } from "@/components/editor/frameImage";
-import { FrameMenu } from "@/components/editor/frameMenu";
-import { VoiceLineEditor } from "@/components/editor/voiceLineEditor";
+import { AnglesTooltip } from "@/components/exercise/anglesTooltip";
+import { FrameImage } from "@/components/exercise/frameImage";
+import { FrameMenu } from "@/components/exercise/frameMenu";
+import { VoiceLineEditor } from "@/components/exercise/voiceLineEditor";
 import { useFrameVoiceLine } from "@/hooks/useFrameVoiceLine";
 import type { StatusType } from "@/hooks/useStatus";
 import type { Frame } from "@/lib/frames";
@@ -68,25 +67,22 @@ export function FrameCard({
       ].join(" ")}
     >
       {/* mobile: compact row */}
-      <div className="flex md:hidden items-center gap-3 px-3 py-2">
+      <div className="flex md:hidden items-center gap-3 p-(--layout-gap)">
         <FrameImage frame={frame} exerciseId={exerciseId} className="w-14 h-14 shrink-0 object-cover" />
         <span className="text-sm font-medium text-foreground tabular-nums">{position + 1}</span>
-        <div className="ml-auto flex items-center gap-1">
-          <GripVertical className="h-4 w-4 text-muted-foreground opacity-40" />
-          {menu}
-        </div>
+        <div className="ml-auto -my-1.5 -mr-2">{menu}</div>
       </div>
 
       {/* desktop: vertical card */}
-      <div className="hidden md:flex flex-col h-full">
-        <div className="flex items-center gap-1 pl-3 pr-1.5 pt-1.5 pb-1">
+      <div className="hidden md:flex flex-col h-full p-(--layout-gap)">
+        {/* menu button pulled into padding, so its icon lines up with content edge */}
+        <div className="mb-3 flex items-center">
           <span className="text-sm font-medium text-foreground tabular-nums">{position + 1}</span>
-          <GripVertical className="h-4 w-4 ml-auto text-muted-foreground opacity-40" />
-          {menu}
+          <div className="ml-auto -my-1.5 -mr-2">{menu}</div>
         </div>
 
-        <div className="px-3 flex-1">
-          <FrameImage frame={frame} exerciseId={exerciseId} className="w-full min-h-32" />
+        <div className="flex-1 fill-screen:min-h-0">
+          <FrameImage frame={frame} exerciseId={exerciseId} className="w-full min-h-32 fill-screen:h-full fill-screen:min-h-0 fill-screen:object-cover" />
         </div>
 
         <AnglesTooltip angles={frame.angles} />
