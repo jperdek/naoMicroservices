@@ -1,8 +1,9 @@
 """
 choreography.py — storage and validation for choreographies (graphs of states)
 
-A choreography has graph states that explicitly reference existing exercises
-and connects them with transitions. It is stored as its own JSON file,
+A choreography is a graph of states connected by transitions. Each state has
+its own ID and references an existing exercise, so the same exercise can
+appear in several states. It is stored as its own JSON file,
 separate from any single exercise, inside EXERCISES_DIR:
 
   /service/exercises/
@@ -183,6 +184,7 @@ def validate_choreography(doc) -> list:
 
     states = graph["states"]
     state_ids = set()
+    labels = set()
     for state in states:
         state_id = state["id"]
         exercise_id = state["exercise_id"]
@@ -191,6 +193,10 @@ def validate_choreography(doc) -> list:
         state_ids.add(state_id)
         if not storage.exercise_exists(exercise_id):
             errors.append(f"exercise ID '{exercise_id}' does not reference an existing exercise")
+        label = state["label"].strip()
+        if label in labels:
+            errors.append(f"duplicate state label '{state['label']}'")
+        labels.add(label)
         if not _is_finite_number(state["x"]):
             errors.append(f"state '{state_id}' x must be a finite number")
         if not _is_finite_number(state["y"]):

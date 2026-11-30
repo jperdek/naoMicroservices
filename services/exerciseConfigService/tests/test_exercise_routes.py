@@ -1,4 +1,5 @@
 """Offline HTTP contract tests for exercise configuration."""
+import io
 import json
 import os
 import sys
@@ -7,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import requests
+from jsonschema import ValidationError
 
 from tests._support import OfflineCase, ROOT, response
 
@@ -165,6 +167,69 @@ class ExerciseRoutes(OfflineCase):
                                   content_type="multipart/form-data")
         self.assertEqual(result.status_code, 400)
         self.assertEqual(self.client.get("/exercise/list").json, [])
+
+    def test_list_reports_exercise_source(self):
+        frames = json.dumps([{"keypoints": {}, "nao_angles": [0.1]}])
+        sources = {}
+        for name, filename in (("video", "sample.mp4"), ("image", "photo.JPG"), ("poses", None)):
+            data = {"name": name, "frames": frames}
+            if filename:
+                data["media"] = (io.BytesIO(b"bytes"), filename)
+            created = self.client.post("/exercise/create", data=data, content_type="multipart/form-data")
+            self.assertEqual(created.status_code, 201)
+            sources[created.json["id"]] = name
+        listed = self.client.get("/exercise/list").json
+        self.assertEqual({e["id"]: e["source"] for e in listed}, sources)
+
+    def test_stored_source_wins_over_media_guess(self):
+        frames = json.dumps([{"keypoints": {}, "nao_angles": [0.1]}])
+        created = self.client.post("/exercise/create", content_type="multipart/form-data", data={
+            "name": "x", "frames": frames, "source": "image", "media": (io.BytesIO(b"bytes"), "clip.mp4"),
+        })
+        self.assertEqual((created.status_code, created.json["source"]), (201, "image"))
+        self.assertEqual(self.client.get("/exercise/list").json[0]["source"], "image")
+        invalid = self.client.post("/exercise/create", json={"name": "x", "frames": [{"nao_angles": [0.1]}], "source": "audio"})
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(len(self.client.get("/exercise/list").json), 1)
+
+    def test_legacy_config_update_preserves_source_and_custom_fields(self):
+        created = self.client.post("/exercise/create", json={
+            "name": "Imported video", "frames": [{"nao_angles": [0.1]}], "source": "video",
+        })
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.json["schema_version"], 1)
+        path = self.root / created.json["id"] / "config.json"
+        legacy = json.loads(path.read_text())
+        legacy.pop("schema_version")
+        legacy["custom_field"] = {"owner": "editor"}
+        path.write_text(json.dumps(legacy))
+
+        base = f"/exercise/{created.json['id']}"
+        self.assertEqual(self.client.get(base).json["schema_version"], 1)
+        updated = self.client.put(f"{base}/config", json={"name": "Renamed", "repetitions": 3})
+        self.assertEqual(updated.status_code, 200)
+        persisted = json.loads(path.read_text())
+        self.assertEqual(persisted, updated.json)
+        self.assertEqual(persisted["schema_version"], 1)
+        self.assertEqual(persisted["source"], "video")
+        self.assertEqual(persisted["custom_field"], legacy["custom_field"])
+        storage.EXERCISE_CONFIG_VALIDATOR.validate(persisted)
+        self.assertEqual(self.client.get("/exercise/list").json[0]["source"], "video")
+
+    def test_schema_rejects_invalid_configs_before_creating_files(self):
+        for fields in ({"pose_engine": "unknown", "source": "image"}, {"name": 42}):
+            with self.subTest(fields=fields):
+                result = self.client.post("/exercise/create", json={
+                    "name": "Invalid", "frames": [{"nao_angles": [0.1]}], **fields,
+                })
+                self.assertEqual(result.status_code, 400)
+                self.assertEqual(result.json["error"], "invalid exercise config")
+                self.assertEqual(list(self.root.iterdir()), [])
+
+        # Storage callers also have to satisfy the schema, even without HTTP validation.
+        with self.assertRaises(ValidationError):
+            storage.create_exercise("Invalid source", [{"nao_angles": [0.1]}], source="audio")
+        self.assertEqual(list(self.root.iterdir()), [])
 
     def test_insert_pose_uses_stubbed_voice_service(self):
         exercise_id = self.create_exercise()["id"]

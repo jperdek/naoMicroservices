@@ -127,6 +127,7 @@ class ChoreographyRuns:
 
     def _perform_state(self, run, target, starting):
         try:
+            # Graph navigation uses state IDs; robot playback uses the referenced exercise.
             exercise_id = next(
                 state["exercise_id"] for state in run.graph["states"] if state["id"] == target
             )

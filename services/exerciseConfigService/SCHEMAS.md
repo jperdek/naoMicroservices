@@ -23,6 +23,8 @@ Version 1 fields:
   - `frame_sequence`: non-negative frame IDs in playback order. Repeated IDs
     are allowed.
 - Optional:
+  - `source`: `video`, `image`, or `poses`; inferred from original media when
+    absent in legacy configs.
   - `video_range`.
   - `calories`.
   - `description`.
@@ -58,7 +60,8 @@ State fields:
 - `id`: unique graph state ID, such as `s1`.
 - `exercise_id`: string ID of an existing exercise (eight lowercase
   hexadecimal characters).
-- `label`: non-empty display label.
+- `label`: non-blank display label, unique within the graph after trimming
+  surrounding whitespace.
 - `x` and `y`: editor coordinates.
 
 Transition fields:
@@ -76,5 +79,8 @@ Validation and version handling:
 - The service rejects properties that are not defined by the choreography
   schema.
 - It also checks relationships the JSON Schema cannot express: referenced
-  exercises exist, state and transition IDs are unique, `initial_state` names a
-  state in the graph, and transition endpoints name states in the graph.
+  exercises exist, state and transition IDs are unique, state labels are
+  unique, `initial_state` names a state in the graph, and transition endpoints
+  name states in the graph.
+- State IDs identify graph nodes independently of exercise IDs. Several
+  states may reference the same exercise, provided their IDs and labels differ.
