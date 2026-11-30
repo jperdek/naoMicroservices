@@ -4,6 +4,7 @@ import math
 import requests
 from flask import Blueprint, request, jsonify, send_file
 import io
+from jsonschema import ValidationError
 
 from app.storage import (
     SOURCES,
@@ -29,6 +30,11 @@ from http_retry import request_with_retries
 
 VOICE_COMMAND_API_URL = "http://%s:8000" % service_host("voicecommandapi")
 exercise_bp = Blueprint("exercise", __name__, url_prefix="/exercise")
+
+
+@exercise_bp.errorhandler(ValidationError)
+def invalid_exercise_config(error):
+    return jsonify({"error": "invalid exercise config", "detail": error.message}), 400
 
 
 def _is_seconds(value) -> bool:

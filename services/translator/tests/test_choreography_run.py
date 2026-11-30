@@ -123,6 +123,21 @@ class ChoreographyRun(OfflineCase):
         self.assertEqual(self.wait_status(self.run_id, "waiting")["state_id"], FIRST_STATE)
         self.assertEqual(len(self.calls), 6)
 
+    def test_transition_between_states_sharing_an_exercise_plays_it_again(self):
+        repeated = graph()
+        repeated["states"][1]["exercise_id"] = FIRST
+        with patch.object(translator, "_load_graph", return_value=(repeated, None)):
+            self.assertEqual(self.start().status_code, 202)
+        self.assertEqual(self.wait_status(self.run_id, "waiting")["state_id"], FIRST_STATE)
+        self.calls.clear()
+
+        accepted = self.client.post(f"/run/{self.run_id}/signal", json={"transition_id": "go"})
+        self.assertEqual(accepted.status_code, 202)
+        current = self.wait_status(self.run_id, "waiting")
+        self.assertEqual(current["state_id"], SECOND_STATE)
+        self.assertEqual([t["id"] for t in current["outgoing_transitions"]], ["back"])
+        self.assertEqual(self.calls, [("voice", {"text": FIRST}), ("pose", [1]), ("pose", [0])] * 2)
+
     def test_only_one_active_run_and_stop(self):
         self.assertEqual(self.client.get("/run/current").status_code, 404)
         self.start()

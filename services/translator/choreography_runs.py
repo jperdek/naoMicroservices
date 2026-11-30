@@ -127,8 +127,10 @@ class ChoreographyRuns:
 
     def _perform_state(self, run, target, starting):
         try:
-            # state holds its own id, robot plays exercise behind it, bad graph ends as playback error
-            exercise_id = next(s["exercise_id"] for s in run.graph["states"] if s["id"] == target)
+            # Graph navigation uses state IDs; robot playback uses the referenced exercise.
+            exercise_id = next(
+                state["exercise_id"] for state in run.graph["states"] if state["id"] == target
+            )
             result, failure = self.play(run.run_id, exercise_id, run.stop_event.is_set)
         except Exception:
             self.logger.exception("choreography playback failed for run %s", run.run_id)

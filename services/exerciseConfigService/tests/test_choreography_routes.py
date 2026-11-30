@@ -1,4 +1,5 @@
 """Offline HTTP contract tests for choreographies (graphs of states)."""
+import json
 import os
 import sys
 import tempfile
@@ -61,6 +62,8 @@ class ChoreographyRoutes(OfflineCase):
         self.assertEqual(created_resp.status_code, 201)
         created = created_resp.json
         choreography_id = created["id"]
+        self.assertEqual(created["schema_version"], 1)
+        choreography.CHOREOGRAPHY_VALIDATOR.validate(created)
         self.assertEqual(created["name"], "Trening 1")
         self.assertEqual(created["initial_state"], "s1")
         self.assertIn("created_at", created)
@@ -105,6 +108,8 @@ class ChoreographyRoutes(OfflineCase):
         base_doc = self.make_doc(exercise_a, exercise_b)
 
         invalid_docs = {
+            "unsupported schema version": {**base_doc, "schema_version": 2},
+            "blank name": {**base_doc, "name": "   "},
             "unknown exercise hash": {**base_doc, "states": [
                 {"id": "s1", "exercise_id": "deadbeef", "label": "Ghost", "x": 0, "y": 0},
                 base_doc["states"][1],
@@ -178,11 +183,18 @@ class ChoreographyRoutes(OfflineCase):
 
         self.assertEqual(self.client.post("/choreography/create", data="not json").status_code, 400)
 
-        # a valid choreography followed by an invalid PUT must not change the stored data
+        # Every invalid replacement must leave the stored graph and timestamps intact.
         created = self.client.post("/choreography/create", json=base_doc).json
         choreography_id = created["id"]
-        bad_put = self.client.put(f"/choreography/{choreography_id}", json={**base_doc, "initial_state": None})
-        self.assertEqual(bad_put.status_code, 400)
+        path = self.root / "_choreographies" / f"{choreography_id}.json"
+        original = path.read_bytes()
+        for description, doc in invalid_docs.items():
+            with self.subTest(update=description):
+                rejected = self.client.put(f"/choreography/{choreography_id}", json=doc)
+                self.assertEqual(rejected.status_code, 400)
+                self.assertEqual(rejected.json["error"], "invalid choreography")
+                self.assertTrue(rejected.json["errors"])
+                self.assertEqual(path.read_bytes(), original)
         self.assertEqual(self.client.get(f"/choreography/{choreography_id}").json, created)
 
     def test_unknown_or_malformed_id_returns_404(self):
@@ -194,34 +206,54 @@ class ChoreographyRoutes(OfflineCase):
                 )
                 self.assertEqual(self.client.delete(f"/choreography/{choreography_id}").status_code, 404)
 
-    def test_create_ignores_unknown_fields(self):
+    def test_create_rejects_unknown_fields(self):
         exercise_a = self.create_exercise("Pohyb 1")
         exercise_b = self.create_exercise("Pohyb 2")
-        doc = {**self.make_doc(exercise_a, exercise_b), "extra_field": "should not be stored", "id": "ignored"}
+        doc = {**self.make_doc(exercise_a, exercise_b), "extra_field": "not in schema"}
 
-        created = self.client.post("/choreography/create", json=doc).json
-        self.assertNotIn("extra_field", created)
-        self.assertNotEqual(created["id"], "ignored")
+        result = self.client.post("/choreography/create", json=doc)
+        self.assertEqual(result.status_code, 400)
+        self.assertEqual(self.client.get("/choreography/list").json, [])
 
-        on_disk = (self.root / "_choreographies" / f"{created['id']}.json").read_text()
-        self.assertNotIn("extra_field", on_disk)
-
-    def test_create_ignores_unknown_fields_inside_states_and_transitions(self):
-        # Unknown fields must be stripped at every level, not only at the top
-        # of the document.
+    def test_create_rejects_unknown_fields_inside_states_and_transitions(self):
         exercise_a = self.create_exercise("Pohyb 1")
         exercise_b = self.create_exercise("Pohyb 2")
-        doc = self.make_doc(exercise_a, exercise_b)
-        doc["states"][0]["extra_state_field"] = "should not be stored"
-        doc["transitions"][0]["extra_transition_field"] = "should not be stored"
+        for collection in ("states", "transitions"):
+            with self.subTest(collection=collection):
+                doc = self.make_doc(exercise_a, exercise_b)
+                doc[collection][0]["extra_field"] = "not in schema"
+                result = self.client.post("/choreography/create", json=doc)
+                self.assertEqual(result.status_code, 400)
+        self.assertEqual(self.client.get("/choreography/list").json, [])
 
-        created = self.client.post("/choreography/create", json=doc).json
-        self.assertNotIn("extra_state_field", created["states"][0])
-        self.assertNotIn("extra_transition_field", created["transitions"][0])
+    def test_versioned_and_legacy_graphs_can_be_edited_without_losing_metadata(self):
+        exercise_a = self.create_exercise("Pohyb 1")
+        exercise_b = self.create_exercise("Pohyb 2")
+        doc = {**self.make_doc(exercise_a, exercise_b), "schema_version": 1}
+        created = self.client.post("/choreography/create", json=doc)
+        self.assertEqual(created.status_code, 201)
+        stored = created.json
+        path = self.root / "_choreographies" / f"{stored['id']}.json"
+        legacy = dict(stored)
+        legacy.pop("schema_version")
+        path.write_text(json.dumps(legacy))
 
-        on_disk = (self.root / "_choreographies" / f"{created['id']}.json").read_text()
-        self.assertNotIn("extra_state_field", on_disk)
-        self.assertNotIn("extra_transition_field", on_disk)
+        fetched = self.client.get(f"/choreography/{stored['id']}")
+        self.assertEqual(fetched.json["schema_version"], 1)
+        edited = {**fetched.json, "name": "Updated from editor"}
+        updated = self.client.put(f"/choreography/{stored['id']}", json=edited)
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.json["id"], stored["id"])
+        self.assertEqual(updated.json["created_at"], stored["created_at"])
+        persisted = json.loads(path.read_text())
+        self.assertEqual(persisted, updated.json)
+        choreography.CHOREOGRAPHY_VALIDATOR.validate(persisted)
+
+        for invalid in ({**edited, "schema_version": 2}, {**edited, "extra_field": True}):
+            with self.subTest(invalid=invalid):
+                rejected = self.client.put(f"/choreography/{stored['id']}", json=invalid)
+                self.assertEqual(rejected.status_code, 400)
+                self.assertEqual(json.loads(path.read_text()), persisted)
 
     def test_malformed_document_in_choreographies_dir_does_not_break_listing_or_delete(self):
         exercise_a = self.create_exercise("Pohyb 1")

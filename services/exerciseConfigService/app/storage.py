@@ -24,6 +24,7 @@ Directory layout on disk (EXERCISES_DIR = /service/exercises in container):
 
 config.json structure:
   {
+    "schema_version": 1,
     "id": "a3f9c1d2",
     "name": "Arm Wave",
     "created_at": "2026-03-16T12:00:00",
@@ -60,8 +61,15 @@ import shutil
 import uuid
 from datetime import datetime, timezone
 
+from jsonschema import Draft202012Validator, ValidationError
+
 # Read from environment — set in docker-compose
 EXERCISES_DIR = os.environ.get("EXERCISES_DIR", "/service/exercises")
+SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "schemas", "exercise-config.schema.json")
+with open(SCHEMA_PATH, "r", encoding="utf-8") as schema_file:
+    EXERCISE_CONFIG_SCHEMA = json.load(schema_file)
+Draft202012Validator.check_schema(EXERCISE_CONFIG_SCHEMA)
+EXERCISE_CONFIG_VALIDATOR = Draft202012Validator(EXERCISE_CONFIG_SCHEMA)
 
 
 # =============================================================================
@@ -117,6 +125,44 @@ def _write_json(path: str, data) -> None:
         json.dump(data, f, indent=2)
 
 
+def _read_exercise_config(path: str):
+    """Read an exercise config; unversioned files are legacy v1."""
+    config = _read_json(path)
+    if isinstance(config, dict):
+        config.setdefault("schema_version", 1)
+    return config
+
+
+def _config_with_schema_status(config) -> dict:
+    """Add a response-only flag without rejecting or changing stored data."""
+    invalid_schema = not EXERCISE_CONFIG_VALIDATOR.is_valid(config)
+    return {
+        **(config if isinstance(config, dict) else {}),
+        "invalid_schema": invalid_schema,
+    }
+
+
+def _read_config_for_update(exercise_id: str) -> dict:
+    """Require an editable object; validate its fields after applying changes."""
+    try:
+        config = _read_exercise_config(config_path(exercise_id))
+    except json.JSONDecodeError as error:
+        raise ValidationError("config.json must contain valid JSON") from error
+    if not isinstance(config, dict):
+        raise ValidationError("exercise config must be a JSON object")
+    return config
+
+
+def _write_exercise_config(path: str, config: dict) -> dict:
+    """Validate and write a versioned config, then return its schema status."""
+    config = dict(config)
+    config.pop("invalid_schema", None)
+    config.setdefault("schema_version", 1)
+    EXERCISE_CONFIG_VALIDATOR.validate(config)
+    _write_json(path, config)
+    return _config_with_schema_status(config)
+
+
 # =============================================================================
 # Exercise operations
 # =============================================================================
@@ -146,6 +192,21 @@ def create_exercise(name: str, frames: list, pose_engine: str = "mediapipe",
     """
     exercise_id = uuid.uuid4().hex[:8]
 
+    config = {
+        "schema_version": 1,
+        "id": exercise_id,
+        "name": name,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "pose_engine": pose_engine,
+        "repetitions": 1,
+        "frame_sequence": list(range(len(frames))),
+    }
+    if video_range is not None:
+        config["video_range"] = video_range
+    if source is not None:
+        config["source"] = source
+    EXERCISE_CONFIG_VALIDATOR.validate(config)
+
     os.makedirs(frames_dir(exercise_id), exist_ok=True)
     os.makedirs(media_dir(exercise_id), exist_ok=True)
 
@@ -165,27 +226,21 @@ def create_exercise(name: str, frames: list, pose_engine: str = "mediapipe",
         with open(media_file, "wb") as f:
             f.write(media_bytes)
 
-    # Build and save config
-    config = {
-        "id": exercise_id,
-        "name": name,
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "pose_engine": pose_engine,
-        "repetitions": 1,
-        "frame_sequence": list(range(len(frames))),
-    }
-    if video_range is not None:
-        config["video_range"] = video_range
-    if source is not None:
-        config["source"] = source
-    _write_json(config_path(exercise_id), config)
+    # Save validated config after its frame files exist.
+    config = _write_exercise_config(config_path(exercise_id), config)
 
     return config
 
 
 def get_exercise(exercise_id: str) -> dict:
     """Return the config dict for an exercise. Raises FileNotFoundError if missing."""
-    return _read_json(config_path(exercise_id))
+    try:
+        config = _read_exercise_config(config_path(exercise_id))
+    except json.JSONDecodeError:
+        config = None
+    result = _config_with_schema_status(config)
+    result.setdefault("id", exercise_id)
+    return result
 
 
 SOURCES = ("video", "image", "poses")
@@ -206,7 +261,7 @@ def exercise_source(cfg: dict) -> str:
 def list_exercises() -> list:
     """
     Return a summary list of all exercises.
-    Each entry: {id, name, frame_count, created_at, pose_engine, repetitions, calories, description, source}
+    Summaries include invalid_schema; invalid configs remain visible.
     """
     if not os.path.isdir(EXERCISES_DIR):
         return []
@@ -218,21 +273,20 @@ def list_exercises() -> list:
         cfg_path = os.path.join(entry.path, "config.json")
         if not os.path.isfile(cfg_path):
             continue
-        try:
-            cfg = _read_json(cfg_path)
-            result.append({
-                "id": cfg["id"],
-                "name": cfg.get("name", ""),
-                "frame_count": len(cfg.get("frame_sequence", [])),
-                "created_at": cfg.get("created_at", ""),
-                "pose_engine": cfg.get("pose_engine", ""),
-                "repetitions": cfg.get("repetitions", 1),
-                "calories": cfg.get("calories"),
-                "description": cfg.get("description"),
-                "source": exercise_source(cfg),
-            })
-        except (json.JSONDecodeError, KeyError):
-            continue
+        cfg = get_exercise(entry.name)
+        sequence = cfg.get("frame_sequence")
+        result.append({
+            "id": entry.name,
+            "name": cfg.get("name") if isinstance(cfg.get("name"), str) else "",
+            "frame_count": len(sequence) if isinstance(sequence, list) else 0,
+            "created_at": cfg.get("created_at") if isinstance(cfg.get("created_at"), str) else "",
+            "pose_engine": cfg.get("pose_engine") if isinstance(cfg.get("pose_engine"), str) else "",
+            "repetitions": cfg.get("repetitions") if type(cfg.get("repetitions")) is int else 1,
+            "calories": cfg.get("calories") if type(cfg.get("calories")) in (int, float) else None,
+            "description": cfg.get("description") if isinstance(cfg.get("description"), str) else None,
+            "source": exercise_source({**cfg, "id": entry.name}),
+            "invalid_schema": cfg["invalid_schema"],
+        })
 
     result.sort(key=lambda x: x["created_at"], reverse=True)
     return result
@@ -254,7 +308,7 @@ def update_config(exercise_id: str, name: str = None, repetitions: int = None,
     if not exercise_exists(exercise_id):
         raise FileNotFoundError(f"Exercise '{exercise_id}' not found")
 
-    cfg = _read_json(config_path(exercise_id))
+    cfg = _read_config_for_update(exercise_id)
     if name is not None:
         cfg["name"] = name
     if repetitions is not None:
@@ -263,7 +317,7 @@ def update_config(exercise_id: str, name: str = None, repetitions: int = None,
         cfg["calories"] = calories
     if description is not None:
         cfg["description"] = description
-    _write_json(config_path(exercise_id), cfg)
+    cfg = _write_exercise_config(config_path(exercise_id), cfg)
     return cfg
 
 
@@ -280,14 +334,16 @@ def update_sequence(exercise_id: str, frame_sequence: list) -> dict:
     if not exercise_exists(exercise_id):
         raise FileNotFoundError(f"Exercise '{exercise_id}' not found")
 
+    cfg = _read_config_for_update(exercise_id)
+    cfg["frame_sequence"] = frame_sequence
+    EXERCISE_CONFIG_VALIDATOR.validate(cfg)
+
     # Validate all indices exist
     for idx in frame_sequence:
         if not os.path.isfile(frame_path(exercise_id, idx)):
             raise ValueError(f"Frame index {idx} does not exist for exercise '{exercise_id}'")
 
-    cfg = _read_json(config_path(exercise_id))
-    cfg["frame_sequence"] = frame_sequence
-    _write_json(config_path(exercise_id), cfg)
+    cfg = _write_exercise_config(config_path(exercise_id), cfg)
     return cfg
 
 
@@ -299,7 +355,7 @@ def get_frames(exercise_id: str) -> list:
     if not exercise_exists(exercise_id):
         raise FileNotFoundError(f"Exercise '{exercise_id}' not found")
 
-    cfg = _read_json(config_path(exercise_id))
+    cfg = _read_exercise_config(config_path(exercise_id))
     sequence = cfg.get("frame_sequence", [])
 
     frames = []
@@ -339,6 +395,7 @@ def update_frame(exercise_id: str, frame_index: int,
     if not os.path.isfile(path):
         raise FileNotFoundError(f"Frame {frame_index} not found in exercise '{exercise_id}'")
 
+    EXERCISE_CONFIG_VALIDATOR.validate(_read_config_for_update(exercise_id))
     frame = _read_json(path)
     if nao_angles is not None:
         frame["nao_angles"] = nao_angles
@@ -358,6 +415,9 @@ def insert_frame(exercise_id: str, position: int, keypoints: dict, nao_angles: l
     if not exercise_exists(exercise_id):
         raise FileNotFoundError(f"Exercise '{exercise_id}' not found")
 
+    cfg = _read_config_for_update(exercise_id)
+    EXERCISE_CONFIG_VALIDATOR.validate(cfg)
+
     existing = [
         int(fname[6:9])
         for fname in os.listdir(frames_dir(exercise_id))
@@ -372,12 +432,11 @@ def insert_frame(exercise_id: str, position: int, keypoints: dict, nao_angles: l
     }
     _write_json(frame_path(exercise_id, new_index), frame)
 
-    cfg = _read_json(config_path(exercise_id))
     seq = cfg.get("frame_sequence", [])
     position = max(0, min(position, len(seq)))
     seq.insert(position, new_index)
     cfg["frame_sequence"] = seq
-    _write_json(config_path(exercise_id), cfg)
+    cfg = _write_exercise_config(config_path(exercise_id), cfg)
 
     return frame
 
@@ -391,6 +450,9 @@ def add_frame(exercise_id: str, keypoints: dict, nao_angles: list) -> dict:
     """
     if not exercise_exists(exercise_id):
         raise FileNotFoundError(f"Exercise '{exercise_id}' not found")
+
+    cfg = _read_config_for_update(exercise_id)
+    EXERCISE_CONFIG_VALIDATOR.validate(cfg)
 
     # Find next index
     existing = [
@@ -408,9 +470,8 @@ def add_frame(exercise_id: str, keypoints: dict, nao_angles: list) -> dict:
     _write_json(frame_path(exercise_id, new_index), frame)
 
     # Append to sequence
-    cfg = _read_json(config_path(exercise_id))
     cfg["frame_sequence"].append(new_index)
-    _write_json(config_path(exercise_id), cfg)
+    cfg = _write_exercise_config(config_path(exercise_id), cfg)
 
     return frame
 
@@ -427,13 +488,15 @@ def delete_frame(exercise_id: str, frame_index: int) -> dict:
     if not os.path.isfile(path):
         raise FileNotFoundError(f"Frame {frame_index} not found in exercise '{exercise_id}'")
 
+    cfg = _read_config_for_update(exercise_id)
+    EXERCISE_CONFIG_VALIDATOR.validate(cfg)
+
     os.remove(path)
 
     img_path = frame_image_path(exercise_id, frame_index)
     if os.path.isfile(img_path):
         os.remove(img_path)
 
-    cfg = _read_json(config_path(exercise_id))
     cfg["frame_sequence"] = [i for i in cfg["frame_sequence"] if i != frame_index]
-    _write_json(config_path(exercise_id), cfg)
+    cfg = _write_exercise_config(config_path(exercise_id), cfg)
     return cfg

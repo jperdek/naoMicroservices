@@ -40,6 +40,12 @@ SUMMARY = {
 class TranslatorRoutes(OfflineCase):
     def setUp(self):
         super().setUp()
+        # Cleanup assertions must not depend on frames from local robot sessions.
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        frames_root = patch.object(translator, "VIDEO_FRAMES_ROOT", temporary.name)
+        frames_root.start()
+        self.addCleanup(frames_root.stop)
         self.client = translator.app.test_client()
 
     def upload(self, route, field, data=b"fake-media", **fields):
