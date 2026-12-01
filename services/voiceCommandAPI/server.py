@@ -9,7 +9,10 @@ Routes:
   GET  /commands          – list all supported command names and aliases
   POST /command           – execute a command  { "command": "<name>" }
   GET  /llm/status        – whether LLM features are configured
-  POST /llm/completion    – JSON completion using the server's provider key
+  POST /llm/voice-commands       – interpret spoken pose names
+  POST /llm/edit-command         – interpret a spoken frame edit
+  POST /llm/exercise-description – describe exercise joint data
+  POST /llm/calorie-estimate     – estimate calories from exercise joint data
   GET  /                  – health check
 """
 
@@ -19,8 +22,6 @@ from dotenv import load_dotenv
 # Load only the repository root file; container environment takes precedence.
 load_dotenv(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env")))
 
-import json
-
 import requests
 from flask import Flask, request, jsonify, send_from_directory
 import flask_cors
@@ -28,6 +29,8 @@ import flask_cors
 from pose_registry import resolve, list_commands
 from runtime_config import service_host
 from http_retry import request_with_retries
+from llm_client import complete_json, LlmError
+from llm_prompts import build_messages, validate_result
 
 NAO_SET_POSE_URL = "http://%s:5000/setting_pose/setPose" % service_host("naorobotapi")
 
@@ -52,52 +55,39 @@ def llm_status():
     return jsonify({"configured": bool(os.environ.get("LLM_API_KEY", "").strip())}), 200, {"Cache-Control": "no-store"}
 
 
-@app.route("/llm/completion", methods=["POST"])
-def llm_completion():
-    """Keep provider credentials and configuration on the server."""
+def _llm_response(task):
     body = request.get_json(silent=True)
-    if not isinstance(body, dict) or any(
-        not isinstance(body.get(field), str) or not body[field].strip()
-        for field in ("system", "user")
-    ):
-        return jsonify({"error": "fields 'system' and 'user' must be non-empty strings"}), 400
-
-    key = os.environ.get("LLM_API_KEY", "").strip()
-    if not key:
-        return jsonify({"error": "LLM is not configured"}), 503
-
-    base = os.environ.get("LLM_API_BASE", "https://litellm.blockfinlab.xyz").rstrip("/")
     try:
-        resp = request_with_retries(
-            "POST",
-            f"{base}/v1/chat/completions",
-            headers={"Authorization": f"Bearer {key}"},
-            json={
-                "model": os.environ.get("LLM_MODEL", "gpt-5.4-fiit"),
-                "response_format": {"type": "json_object"},
-                "messages": [
-                    {"role": "system", "content": body["system"]},
-                    {"role": "user", "content": body["user"]},
-                ],
-            },
-            timeout=(5, 60),
-            idempotent=False,
-            max_attempts=1,  # completions may be billed even if the response is lost
-            allow_redirects=False,
-        )
-        if not 200 <= resp.status_code < 300:
-            return jsonify({"error": "LLM provider request failed"}), 502
-    except requests.RequestException:
-        return jsonify({"error": "LLM provider is unavailable"}), 502
-
+        system, user = build_messages(task, body)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
     try:
-        content = resp.json()["choices"][0]["message"]["content"]
-        result = json.loads(content)
-        if not isinstance(result, dict):
-            raise ValueError("expected a JSON object")
-    except (ValueError, KeyError, IndexError, TypeError):
+        result = validate_result(task, complete_json(system, user), body)
+    except LlmError as exc:
+        return jsonify({"error": str(exc)}), exc.status_code
+    except ValueError:
         return jsonify({"error": "LLM provider returned an invalid response"}), 502
     return jsonify(result)
+
+
+@app.route("/llm/voice-commands", methods=["POST"])
+def llm_voice_commands():
+    return _llm_response("voice_commands")
+
+
+@app.route("/llm/edit-command", methods=["POST"])
+def llm_edit_command():
+    return _llm_response("edit_command")
+
+
+@app.route("/llm/exercise-description", methods=["POST"])
+def llm_exercise_description():
+    return _llm_response("exercise_description")
+
+
+@app.route("/llm/calorie-estimate", methods=["POST"])
+def llm_calorie_estimate():
+    return _llm_response("calorie_estimate")
 
 
 # ------------------------------------------------------------------ #

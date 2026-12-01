@@ -61,7 +61,7 @@ test("configuration never reports an untested provider as active", async () => {
   assert.equal(llm.getLlmStatus(), "configured");
 });
 
-test("completion results notify badges, preserve failures across polls and allow recovery", async () => {
+test("completion results notify badges, preserve failures across checks and allow recovery", async () => {
   let failed = false;
   globalThis.fetch = async (url) => {
     if (url === "/llm/status") return Response.json({ configured: true });
@@ -72,15 +72,15 @@ test("completion results notify badges, preserve failures across polls and allow
   const llm = await loadLlm();
   const updates = [];
   const unsubscribe = llm.subscribeLlmStatus(() => updates.push(llm.getLlmStatus()));
-  assert.deepEqual(await llm.askLlm("JSON", "wave"), { commands: ["wave"] });
+  assert.deepEqual(await llm.interpretVoiceCommands("wave"), { commands: ["wave"] });
   assert.equal(llm.getLlmStatus(), "available");
   failed = true;
-  await assert.rejects(llm.askLlm("JSON", "wave"), /502/);
+  await assert.rejects(llm.interpretVoiceCommands("wave"), /502/);
   assert.equal(llm.getLlmStatus(), "unavailable");
   await llm.isLlmConfigured();
   assert.equal(llm.getLlmStatus(), "unavailable");
   failed = false;
-  await llm.askLlm("JSON", "wave");
+  await llm.interpretVoiceCommands("wave");
   assert.equal(llm.getLlmStatus(), "available");
   assert.ok(updates.includes("unavailable"));
   assert.equal(updates.at(-1), "available");
@@ -109,12 +109,76 @@ test("disabling AI skips completions and resets a previous successful result", a
     return Response.json({ calories: 1.2 });
   };
   const llm = await loadLlm();
-  await llm.askLlm("JSON", "exercise");
+  await llm.estimateExerciseCalories([{ angles: { HeadYaw: 0.1 } }]);
   configured = false;
-  await assert.rejects(llm.askLlm("JSON", "exercise"), /not configured/);
+  await assert.rejects(llm.estimateExerciseCalories([{ angles: { HeadYaw: 0.1 } }]), /not configured/);
   assert.equal(llm.getLlmStatus(), "disabled");
   assert.equal(completions, 1);
   configured = true;
   await llm.isLlmConfigured();
   assert.equal(llm.getLlmStatus(), "configured");
+});
+
+test("task helpers send only structured task data to their backend endpoints", async () => {
+  const requests = [];
+  const responses = {
+    "/llm/voice-commands": { commands: ["wave"] },
+    "/llm/edit-command": { pose: "crouch", frame: 2, side: "before" },
+    "/llm/exercise-description": { description: "Zdvihnite ruky." },
+    "/llm/calorie-estimate": { calories: 1.2 },
+  };
+  globalThis.fetch = async (url, options) => {
+    if (url === "/llm/status") return Response.json({ configured: true });
+    assert.equal(options.method, "POST");
+    assert.equal(options.headers.Authorization, undefined);
+    assert.ok(Object.hasOwn(responses, url));
+    requests.push({ url, body: JSON.parse(options.body) });
+    return Response.json(responses[url]);
+  };
+  const llm = await loadLlm();
+  const frames = [{ idx: 3, angles: { HeadYaw: 0.1 }, keypoints: { unused: true } }];
+  assert.deepEqual(await llm.interpretVoiceCommands("zamávaj"), responses["/llm/voice-commands"]);
+  assert.deepEqual(await llm.interpretEditCommand("drep pred dva", 5), responses["/llm/edit-command"]);
+  assert.deepEqual(await llm.generateExerciseDescription(frames), responses["/llm/exercise-description"]);
+  assert.deepEqual(await llm.estimateExerciseCalories(frames), responses["/llm/calorie-estimate"]);
+  const frameData = { frames: [{ angles: { HeadYaw: 0.1 } }] };
+  assert.deepEqual(requests, [
+    { url: "/llm/voice-commands", body: { transcript: "zamávaj" } },
+    { url: "/llm/edit-command", body: { transcript: "drep pred dva", frame_count: 5 } },
+    { url: "/llm/exercise-description", body: frameData },
+    { url: "/llm/calorie-estimate", body: frameData },
+  ]);
+  assert.equal(llm.askLlm, undefined);
+});
+
+test("voice editing retains keyword fallback when a task request fails or AI is disabled", async () => {
+  const textSource = await readFile(new URL("../src/lib/text.ts", import.meta.url), "utf8");
+  const textUrl = moduleUrl(textSource);
+  const posesSource = await readFile(new URL("../src/lib/poses.ts", import.meta.url), "utf8");
+  const posesUrl = moduleUrl(posesSource.replace('"@/lib/text"', JSON.stringify(textUrl)));
+  const editSource = await readFile(new URL("../src/lib/voiceEditCommand.ts", import.meta.url), "utf8");
+  const editUrl = moduleUrl(editSource
+    .replace('"@/lib/llm"', JSON.stringify(`${llmUrl}#${moduleId++}`))
+    .replace('"@/lib/poses"', JSON.stringify(posesUrl))
+    .replace('"@/lib/text"', JSON.stringify(textUrl)));
+  const { parseEditCommand } = await import(editUrl);
+  let configured = true;
+  let output;
+  let failed = false;
+  globalThis.fetch = async (url) => {
+    if (url === "/llm/status") return Response.json({ configured });
+    return failed
+      ? Response.json({ error: "invalid model output" }, { status: 502 })
+      : Response.json(output);
+  };
+  const expected = { pose: "crouch", frame: 2, side: "before" };
+  const parse = () => parseEditCommand("drep pred snímkou dva", [{ name: "crouch" }], 3);
+  output = expected;
+  assert.deepEqual(await parse(), expected);
+  output = { pose: null, frame: null, side: null };
+  assert.deepEqual(await parse(), expected);
+  failed = true;
+  assert.deepEqual(await parse(), expected);
+  configured = false;
+  assert.deepEqual(await parse(), expected);
 });

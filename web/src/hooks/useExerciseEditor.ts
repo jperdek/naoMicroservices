@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { askLlm } from "@/lib/llm";
+import { generateExerciseDescription, estimateExerciseCalories } from "@/lib/llm";
 import { failureText } from "@/lib/errors";
 import { updateExercise } from "@/lib/exercises";
 import { pluralSk } from "@/lib/plural";
 import { poseLabel, type PoseCommand } from "@/lib/poses";
-import { motionSummary, normalizeFrame, type Frame, type RawFrame } from "@/lib/frames";
+import { normalizeFrame, type Frame, type RawFrame } from "@/lib/frames";
 import { useExerciseRun } from "@/hooks/useExerciseRun";
 import { useStatus } from "@/hooks/useStatus";
 
@@ -33,10 +33,7 @@ export function useExerciseEditor(exerciseId: string, created = false) {
     if (!frameList.length) return;
     setDescLoading(true);
     try {
-      const { description: text } = await askLlm<{ description: string }>(
-        `You are a fitness expert. Given NAO humanoid robot joint angle data for a physical exercise, write a short 1–2 sentence description in Slovak of what the exercise looks like and which body parts it involves. Return ONLY a JSON object: {"description": "<text>"}. Be concise and natural.`,
-        motionSummary(frameList),
-      );
+      const { description: text } = await generateExerciseDescription(frameList);
       const desc = text?.trim();
       if (desc) {
         setDescription(desc);
@@ -53,10 +50,7 @@ export function useExerciseEditor(exerciseId: string, created = false) {
     if (!frameList.length) return;
     setCaloriesLoading(true);
     try {
-      const { calories: estimate } = await askLlm<{ calories: number }>(
-        `You are a fitness expert. Given NAO humanoid robot joint angle data for a physical exercise, estimate the calories a person would burn performing this exercise once. Return ONLY a JSON object: {"calories": <number>}. Round to one decimal place.`,
-        motionSummary(frameList),
-      );
+      const { calories: estimate } = await estimateExerciseCalories(frameList);
       const kcal = Number(estimate);
       if (!isNaN(kcal) && kcal > 0) {
         setCalories(kcal);
