@@ -31,18 +31,19 @@ function parseLocally(transcript: string, poses: PoseCommand[], frameCount: numb
   return { pose, frame, side };
 }
 
-async function parseWithLlm(transcript: string, poses: PoseCommand[], frameCount: number): Promise<EditCommand> {
+async function parseWithLlm(transcript: string, poses: PoseCommand[], frameCount: number): Promise<EditCommand | null> {
   const cmd = await interpretEditCommand(transcript, frameCount);
-  if (!cmd.frame || !cmd.side) throw new Error("no frame/side");
+  if (!cmd.frame || !cmd.side) return null;
   const pose = cmd.pose && poses.some((p) => p.name === cmd.pose) ? cmd.pose : null;
   return { pose, frame: cmd.frame, side: cmd.side };
 }
 
-// LLM when available, keyword fallback on failure, null when nothing recognised
-export async function parseEditCommand(transcript: string, poses: PoseCommand[], frameCount: number): Promise<{ command: EditCommand | null; usedAi: boolean }> {
+// Request success determines AI availability; recognition determines keyword fallback.
+export async function parseEditCommand(transcript: string, poses: PoseCommand[], frameCount: number): Promise<{ command: EditCommand | null; aiAvailable: boolean }> {
   try {
-    return { command: await parseWithLlm(transcript, poses, frameCount), usedAi: true };
+    const command = await parseWithLlm(transcript, poses, frameCount);
+    return { command: command ?? parseLocally(transcript, poses, frameCount), aiAvailable: true };
   } catch {
-    return { command: parseLocally(transcript, poses, frameCount), usedAi: false };
+    return { command: parseLocally(transcript, poses, frameCount), aiAvailable: false };
   }
 }

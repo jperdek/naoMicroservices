@@ -182,7 +182,7 @@ class LlmRoutes(OfflineCase):
 
     def test_invalid_task_results_return_502(self):
         invalid_results = (
-            [{}, {"commands": "wave"}, {"commands": ["unknown"]}, {"commands": [{}]}],
+            [{}, {"commands": "wave"}, {"commands": [{}]}, {"commands": ["wave", None]}],
             [{}, {"pose": [], "frame": 2, "side": "before"},
              {"pose": "unknown", "frame": 2, "side": "before"},
              *[{"pose": "wave", "frame": frame, "side": "before"}
@@ -196,6 +196,18 @@ class LlmRoutes(OfflineCase):
                 with self.subTest(path=path, output=output):
                     with patch.object(voice.requests, "post", return_value=completion(output)):
                         self.assertEqual(self.client.post(path, json=body).status_code, 502)
+
+    def test_unknown_voice_commands_are_filtered_without_losing_valid_commands(self):
+        cases = (
+            (["wave", "unknown", "sit", "wave"], ["wave", "sit", "wave"]),
+            (["unknown"], []),
+        )
+        for commands, expected in cases:
+            with self.subTest(commands=commands):
+                with patch.object(voice.requests, "post", return_value=completion({"commands": commands})):
+                    result = self.client.post("/llm/voice-commands", json={"transcript": "wave and sit"})
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(result.json, {"commands": expected})
 
     def test_unrecognized_commands_and_partial_edits_are_valid(self):
         outputs = (

@@ -13,14 +13,14 @@ import { parseEditCommand, type EditCommand } from "@/lib/voiceEditCommand";
 type Props = {
   poses: PoseCommand[];
   frameCount: number;
-  usingAi: boolean;
-  onAiUsed: (used: boolean) => void;
+  aiAvailable: boolean;
+  onAiAvailable: (available: boolean) => void;
   onInsert: (position: number, poseName: string) => void;
   onClose: () => void;
 };
 
 // Spoken command like "vlož drep za snímku 3", confirmed before insert
-export function VoiceEditPanel({ poses, frameCount, usingAi, onAiUsed, onInsert, onClose }: Props) {
+export function VoiceEditPanel({ poses, frameCount, aiAvailable, onAiAvailable, onInsert, onClose }: Props) {
   const { listening, transcript, start, stop: stopListening, reset: resetTranscript } = useSpeechRecognition();
   const [phase, setPhase] = useState<"idle" | "parsing" | "pick_pose" | "confirm" | "error">("idle");
   const [parsed, setParsed] = useState<EditCommand | null>(null);
@@ -34,8 +34,8 @@ export function VoiceEditPanel({ poses, frameCount, usingAi, onAiUsed, onInsert,
   const recognize = async () => {
     if (!transcript.trim()) return;
     setPhase("parsing");
-    const { command: result, usedAi } = await parseEditCommand(transcript, poses, frameCount);
-    onAiUsed(usedAi);
+    const { command: result, aiAvailable: available } = await parseEditCommand(transcript, poses, frameCount);
+    onAiAvailable(available);
     if (!result) {
       setErrorMsg("Nepodarilo sa rozpoznať príkaz. Skúste znova.");
       setPhase("error");
@@ -63,7 +63,7 @@ export function VoiceEditPanel({ poses, frameCount, usingAi, onAiUsed, onInsert,
       description={
         <span className="flex flex-wrap items-center gap-2">
           <span>Povedzte napr. <span className="italic">„vlož drep za snímku 3“</span>.</span>
-          <AiBadge enabled={usingAi} />
+          <AiBadge enabled={aiAvailable} />
         </span>
       }
       onClose={onClose}

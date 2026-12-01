@@ -22,7 +22,7 @@ export default function ExercisePage() {
 // saved exercise: frame editing, voice poses and run on robot
 function ExerciseView({ id, created }: { id: string; created: boolean }) {
   const editor = useExerciseEditor(id, created);
-  const { usingAi, setUsingAi } = useAiMode();
+  const { aiAvailable, setAiAvailable } = useAiMode();
   // flag cleared from history, so reload and return do not show it again
   const navigate = useNavigate();
   useEffect(() => {
@@ -59,8 +59,8 @@ function ExerciseView({ id, created }: { id: string; created: boolean }) {
         <VoiceEditPanel
           poses={editor.poses}
           frameCount={frames.length}
-          usingAi={usingAi}
-          onAiUsed={setUsingAi}
+          aiAvailable={aiAvailable}
+          onAiAvailable={setAiAvailable}
           onInsert={editor.insertPose}
           onClose={() => setVoiceEditOpen(false)}
         />

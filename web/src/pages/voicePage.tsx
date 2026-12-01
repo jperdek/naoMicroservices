@@ -4,13 +4,13 @@ import { Page } from "@/components/layout/page";
 import { useAiMode } from "@/hooks/useAiMode";
 
 export default function VoicePage() {
-  const { usingAi, setUsingAi } = useAiMode();
+  const { aiAvailable, setAiAvailable } = useAiMode();
   return (
     <Page
       title="Hlasové príkazy"
-      description={<span className="flex items-center gap-2">Povedzte názov pózy a robot ju vykoná. <AiBadge enabled={usingAi} /></span>}
+      description={<span className="flex items-center gap-2">Povedzte názov pózy a robot ju vykoná. <AiBadge enabled={aiAvailable} /></span>}
     >
-      <VoiceCommander onAiUsed={setUsingAi} />
+      <VoiceCommander onAiAvailable={setAiAvailable} />
     </Page>
   );
 }

@@ -112,9 +112,9 @@ def validate_result(task, result, body):
     """Return only task fields; reject model output that violates the task contract."""
     if task == "voice_commands":
         commands = result.get("commands")
-        if not isinstance(commands, list) or any(not isinstance(cmd, str) or cmd not in POSES for cmd in commands):
+        if not isinstance(commands, list) or any(not isinstance(cmd, str) for cmd in commands):
             raise ValueError("invalid commands")
-        return {"commands": commands}
+        return {"commands": [cmd for cmd in commands if cmd in POSES]}
 
     if task == "edit_command":
         if not {"pose", "frame", "side"} <= result.keys():

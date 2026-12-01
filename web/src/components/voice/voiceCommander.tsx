@@ -19,7 +19,7 @@ type QueueItem = {
   error?: string;
 };
 
-export function VoiceCommander({ onAiUsed }: { onAiUsed: (used: boolean) => void }) {
+export function VoiceCommander({ onAiAvailable }: { onAiAvailable: (available: boolean) => void }) {
   const [detected, setDetected] = useState<string[]>([]);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -30,11 +30,11 @@ export function VoiceCommander({ onAiUsed }: { onAiUsed: (used: boolean) => void
     setIsInterpreting(true);
     try {
       const { commands } = await interpretVoiceCommands(text);
+      onAiAvailable(true);
       setDetected(commands.length ? commands : findPoses(text));
-      onAiUsed(commands.length > 0);
     } catch {
       setDetected(findPoses(text));
-      onAiUsed(false);
+      onAiAvailable(false);
     } finally {
       setIsInterpreting(false);
     }
