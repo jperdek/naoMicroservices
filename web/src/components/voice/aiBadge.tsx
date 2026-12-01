@@ -16,10 +16,8 @@ export function AiBadge() {
   useEffect(() => {
     const refresh = () => { void isLlmConfigured(); };
     refresh();
-    const timer = window.setInterval(refresh, 30000);
     window.addEventListener("focus", refresh);
     return () => {
-      window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
     };
   }, []);
