@@ -8,6 +8,8 @@ the corresponding predefined pose on the NAO robot.
 Routes:
   GET  /commands          – list all supported command names and aliases
   POST /command           – execute a command  { "command": "<name>" }
+  GET  /llm/status        – whether LLM features are configured
+  POST /llm/completion    – JSON completion using the server's provider key
   GET  /                  – health check
 """
 
@@ -16,6 +18,8 @@ from dotenv import load_dotenv
 
 # Load only the repository root file; container environment takes precedence.
 load_dotenv(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env")))
+
+import json
 
 import requests
 from flask import Flask, request, jsonify, send_from_directory
@@ -40,6 +44,60 @@ flask_cors.CORS(app)
 @app.route("/", methods=["GET"])
 def health():
     return "OK", 200, {"content-type": "text/plain"}
+
+
+@app.route("/llm/status", methods=["GET"])
+def llm_status():
+    # A configured key does not guarantee that the provider can complete a request.
+    return jsonify({"configured": bool(os.environ.get("LLM_API_KEY", "").strip())}), 200, {"Cache-Control": "no-store"}
+
+
+@app.route("/llm/completion", methods=["POST"])
+def llm_completion():
+    """Keep provider credentials and configuration on the server."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or any(
+        not isinstance(body.get(field), str) or not body[field].strip()
+        for field in ("system", "user")
+    ):
+        return jsonify({"error": "fields 'system' and 'user' must be non-empty strings"}), 400
+
+    key = os.environ.get("LLM_API_KEY", "").strip()
+    if not key:
+        return jsonify({"error": "LLM is not configured"}), 503
+
+    base = os.environ.get("LLM_API_BASE", "https://litellm.blockfinlab.xyz").rstrip("/")
+    try:
+        resp = request_with_retries(
+            "POST",
+            f"{base}/v1/chat/completions",
+            headers={"Authorization": f"Bearer {key}"},
+            json={
+                "model": os.environ.get("LLM_MODEL", "gpt-5.4-fiit"),
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {"role": "system", "content": body["system"]},
+                    {"role": "user", "content": body["user"]},
+                ],
+            },
+            timeout=(5, 60),
+            idempotent=False,
+            max_attempts=1,  # completions may be billed even if the response is lost
+            allow_redirects=False,
+        )
+        if not 200 <= resp.status_code < 300:
+            return jsonify({"error": "LLM provider request failed"}), 502
+    except requests.RequestException:
+        return jsonify({"error": "LLM provider is unavailable"}), 502
+
+    try:
+        content = resp.json()["choices"][0]["message"]["content"]
+        result = json.loads(content)
+        if not isinstance(result, dict):
+            raise ValueError("expected a JSON object")
+    except (ValueError, KeyError, IndexError, TypeError):
+        return jsonify({"error": "LLM provider returned an invalid response"}), 502
+    return jsonify(result)
 
 
 # ------------------------------------------------------------------ #

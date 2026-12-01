@@ -1,4 +1,5 @@
 """Offline HTTP contract tests for voice commands."""
+import json
 import os
 import sys
 from http.client import RemoteDisconnected
@@ -13,6 +14,112 @@ VOICE_DIR = ROOT / "services/voiceCommandAPI"
 sys.path.insert(0, str(VOICE_DIR))
 voice = load_module("offline_voice_server", VOICE_DIR / "server.py")
 voice.app.config.update(TESTING=True)
+
+
+class LlmRoutes(OfflineCase):
+    def setUp(self):
+        super().setUp()
+        env = patch.dict(os.environ, {
+            "LLM_API_KEY": "server-only-test-key",
+            "LLM_API_BASE": "https://llm.example.test/",
+            "LLM_MODEL": "test-model",
+        })
+        env.start()
+        self.addCleanup(env.stop)
+        self.client = voice.app.test_client()
+
+    def test_status_exposes_only_configuration_and_cannot_be_cached(self):
+        result = self.client.get("/llm/status")
+        self.assertEqual(result.json, {"configured": True})
+        self.assertEqual(result.headers["Cache-Control"], "no-store")
+        with patch.dict(os.environ, {"LLM_API_KEY": "  "}):
+            self.assertEqual(self.client.get("/llm/status").json, {"configured": False})
+        self.assertEqual(self.client.get("/llm/status").json, {"configured": True})
+
+    def test_voice_and_editor_completions_use_server_credentials(self):
+        outputs = (
+            {"commands": ["wave", "sit"]},
+            {"pose": "crouch", "frame": 2, "side": "before"},
+            {"description": "Zdvihnite ruky."},
+            {"calories": 1.2},
+        )
+        for output in outputs:
+            with self.subTest(output=output):
+                upstream_response = response({"choices": [{"message": {"content": json.dumps(output)}}]})
+                with patch.object(voice.requests, "post", return_value=upstream_response) as upstream:
+                    result = self.client.post("/llm/completion", json={
+                        "system": "Return JSON", "user": "Exercise or transcript",
+                        "api_key": "client-key", "model": "client-model", "url": "https://untrusted.test",
+                    })
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(result.json, output)
+                upstream.assert_called_once_with(
+                    "https://llm.example.test/v1/chat/completions",
+                    headers={"Authorization": "Bearer server-only-test-key"},
+                    json={
+                        "model": "test-model",
+                        "response_format": {"type": "json_object"},
+                        "messages": [
+                            {"role": "system", "content": "Return JSON"},
+                            {"role": "user", "content": "Exercise or transcript"},
+                        ],
+                    },
+                    timeout=(5, 60), allow_redirects=False,
+                )
+
+    def test_missing_key_disables_completions_without_calling_provider(self):
+        with patch.dict(os.environ, {"LLM_API_KEY": ""}), patch.object(voice.requests, "post") as upstream:
+            result = self.client.post("/llm/completion", json={"system": "JSON", "user": "wave"})
+        self.assertEqual(result.status_code, 503)
+        upstream.assert_not_called()
+
+    def test_invalid_input_does_not_contact_provider(self):
+        with patch.object(voice.requests, "post") as upstream:
+            for body in (None, [], "text", {}, {"system": 1, "user": "wave"},
+                         {"system": "JSON", "user": []}, {"system": "JSON", "user": "  "}):
+                with self.subTest(body=body):
+                    result = self.client.post("/llm/completion", data=json.dumps(body), content_type="application/json")
+                    self.assertEqual(result.status_code, 400)
+            result = self.client.post("/llm/completion", data="not JSON", content_type="application/json")
+            self.assertEqual(result.status_code, 400)
+        upstream.assert_not_called()
+
+    def test_provider_failures_are_not_retried_or_exposed(self):
+        failures = (
+            requests.ReadTimeout("server-only-test-key"),
+            requests.ConnectionError("server-only-test-key"),
+            response({"error": "server-only-test-key"}, 401),
+            response({"error": "server-only-test-key"}, 429),
+            response({"error": "server-only-test-key"}, 503),
+            response({}, 302),
+        )
+        for failure in failures:
+            with self.subTest(failure=failure):
+                with patch.object(voice.requests, "post",
+                                  side_effect=failure if isinstance(failure, Exception) else None,
+                                  return_value=failure) as upstream:
+                    result = self.client.post("/llm/completion", json={"system": "JSON", "user": "wave"})
+                self.assertEqual(result.status_code, 502)
+                self.assertNotIn("server-only-test-key", result.get_data(as_text=True))
+                upstream.assert_called_once()
+
+    def test_malformed_provider_responses_return_502(self):
+        # Cover invalid envelopes as well as invalid or non-object model JSON.
+        payloads = [None, {}, {"choices": []}, {"choices": [None]}] + [
+            {"choices": [{"message": {"content": content}}]}
+            for content in (None, "not JSON", "[]", "null", "1")
+        ]
+        for payload in payloads:
+            with self.subTest(payload=payload):
+                with patch.object(voice.requests, "post", return_value=response(payload)):
+                    result = self.client.post("/llm/completion", json={"system": "JSON", "user": "wave"})
+                self.assertEqual(result.status_code, 502)
+
+        invalid_json = response(None)
+        invalid_json.json.side_effect = ValueError("not JSON")
+        with patch.object(voice.requests, "post", return_value=invalid_json):
+            result = self.client.post("/llm/completion", json={"system": "JSON", "user": "wave"})
+        self.assertEqual(result.status_code, 502)
 
 
 class VoiceRoutes(OfflineCase):

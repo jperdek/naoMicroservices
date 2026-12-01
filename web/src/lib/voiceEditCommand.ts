@@ -1,4 +1,4 @@
-import { askLlm, LLM_AVAILABLE } from "@/lib/llm";
+import { askLlm } from "@/lib/llm";
 import { findPoses, type PoseCommand } from "@/lib/poses";
 import { wordPattern } from "@/lib/text";
 
@@ -55,12 +55,10 @@ No other text, only JSON.`,
 
 // LLM when available, keyword fallback on failure, null when nothing recognised
 export async function parseEditCommand(transcript: string, poses: PoseCommand[], frameCount: number): Promise<EditCommand | null> {
-  if (LLM_AVAILABLE) {
-    try {
-      return await parseWithLlm(transcript, poses, frameCount);
-    } catch {
-      // keyword fallback below
-    }
+  try {
+    return await parseWithLlm(transcript, poses, frameCount);
+  } catch {
+    // keyword fallback below
   }
   return parseLocally(transcript, poses, frameCount);
 }

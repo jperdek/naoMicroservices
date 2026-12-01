@@ -10,7 +10,7 @@ import { api } from "@/lib/api";
 import { robotCommandFailureText } from "@/lib/errors";
 import { useSpeechRecognition, SPEECH_UNSUPPORTED } from "@/hooks/useSpeechRecognition";
 import { TranscriptBlock } from "@/components/voice/transcriptBlock";
-import { askLlm, LLM_AVAILABLE } from "@/lib/llm";
+import { askLlm } from "@/lib/llm";
 
 const ALL_COMMANDS = Object.keys(POSE_LABELS);
 
@@ -37,10 +37,6 @@ export function VoiceCommander() {
 
   const interpret = async (text: string) => {
     if (!text) return;
-    if (!LLM_AVAILABLE) {
-      setDetected(findPoses(text));
-      return;
-    }
     setIsInterpreting(true);
     try {
       const cmds = await interpretWithGPT(text);

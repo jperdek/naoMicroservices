@@ -15,6 +15,7 @@ Requests go to the backend through the Vite proxy (`vite.config.ts`), so the ser
 
 ```sh
 npm run lint
+npm test
 npm run build
 ```
 
@@ -23,7 +24,8 @@ npm run build
 ## Environment
 
 - `VITE_API_BASE`: backend URL, empty means same origin.
-- `VITE_LLM_API_BASE`, `VITE_LLM_API_KEY`: LLM endpoint and key. Without the key, the calorie estimate and exercise description are off and voice commands use keyword matching.
+
+LLM requests go through `voiceCommandAPI` at `/llm/completion`. Set `LLM_API_KEY` in the repository root `.env` (or the backend process environment). `LLM_API_BASE` and `LLM_MODEL` are optional backend settings. `/llm/status` reports only whether the backend is configured, without checking the provider. The frontend refreshes configuration before each LLM request; the AI badge also refreshes every 30 seconds and when the window gains focus. A configured provider is shown as unverified until a completion succeeds. Completion failures update the badge immediately, and later requests can retry. The active badge describes the last successful completion, rather than continuous provider health. Without a configured key, the calorie estimate and exercise description are off and voice commands use keyword matching. No provider credentials are needed when building the web image.
 
 ## Structure
 

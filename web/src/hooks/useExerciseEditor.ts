@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { askLlm, LLM_AVAILABLE } from "@/lib/llm";
+import { askLlm } from "@/lib/llm";
 import { failureText } from "@/lib/errors";
 import { updateExercise } from "@/lib/exercises";
 import { pluralSk } from "@/lib/plural";
@@ -30,7 +30,7 @@ export function useExerciseEditor(exerciseId: string, created = false) {
   const [poseFrameMap, setPoseFrameMap] = useState<Record<number, string>>({});
 
   const generateDescription = useCallback(async (frameList: Frame[]) => {
-    if (!frameList.length || !LLM_AVAILABLE) return;
+    if (!frameList.length) return;
     setDescLoading(true);
     try {
       const { description: text } = await askLlm<{ description: string }>(
@@ -50,7 +50,7 @@ export function useExerciseEditor(exerciseId: string, created = false) {
   }, [exerciseId]);
 
   const estimateCalories = useCallback(async (frameList: Frame[]) => {
-    if (!frameList.length || !LLM_AVAILABLE) return;
+    if (!frameList.length) return;
     setCaloriesLoading(true);
     try {
       const { calories: estimate } = await askLlm<{ calories: number }>(
