@@ -39,11 +39,10 @@ async function parseWithLlm(transcript: string, poses: PoseCommand[], frameCount
 }
 
 // LLM when available, keyword fallback on failure, null when nothing recognised
-export async function parseEditCommand(transcript: string, poses: PoseCommand[], frameCount: number): Promise<EditCommand | null> {
+export async function parseEditCommand(transcript: string, poses: PoseCommand[], frameCount: number): Promise<{ command: EditCommand | null; usedAi: boolean }> {
   try {
-    return await parseWithLlm(transcript, poses, frameCount);
+    return { command: await parseWithLlm(transcript, poses, frameCount), usedAi: true };
   } catch {
-    // keyword fallback below
+    return { command: parseLocally(transcript, poses, frameCount), usedAi: false };
   }
-  return parseLocally(transcript, poses, frameCount);
 }
