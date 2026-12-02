@@ -109,6 +109,21 @@ PYTHONPATH=services/common python services/translator/nao_pose_service.py
 
 The shared module is injected with Compose `additional_contexts` (`common=./services/common`), which requires Docker Compose v2.17 or newer (the v2.24+ requirement above already covers it). Tests for the shared module live in `services/common/tests/`.
 
+## Keyboard control for choreographies
+
+With the services running, start a choreography from an interactive terminal:
+
+```sh
+python3 scripts/choreography_keyboard.py <choreography-id>
+```
+
+The program starts the run through the translator API. When the current state is
+waiting for a signal, press `1`–`9` to send the corresponding transition from the
+API's outgoing-transition list; `0` selects the tenth transition. Press `q` to
+stop the run. The program only displays transitions supplied by the API and
+sends the selected transition ID back to it. To use a non-default API address,
+pass `--api-url http://host:7000` or set `TRANSLATOR_API_URL`.
+
 All HTTP calls between services go through a shared retry helper: a temporarily unavailable peer is retried `HTTP_RETRY_MAX_ATTEMPTS` times with an exponentially growing delay. When every attempt fails, a clear error is logged and returned to the caller (typically as `502` with the failure detail).
 
 Calls with side effects or non-repeatable outcomes (`setPose`, `applyVoiceLine`, `POST /exercise/create`, `pose_from_video`, `DELETE /exercise/<id>`) are not idempotent, so they pass `idempotent=False`: they are retried only when the request provably never left the client (connection refused, DNS failure, connect timeout) and never on read timeouts, aborted connections or `5xx`/`429` responses. A repeated `DELETE` would return `404` for an exercise that was already deleted. `applyVoiceLine` is never retried (`max_attempts=1`). `GET`, `PUT` (config/sequence set values) and the frame-image upload (overwrites the file) keep the full retry behaviour.
