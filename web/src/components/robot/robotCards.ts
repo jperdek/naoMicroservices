@@ -82,6 +82,10 @@ export function volumeCard(status: RobotStatus | null): CardState | null {
 export function runCard(run: RunSnapshot | null | undefined, graph: Choreography | null): CardState {
   if (run === undefined) return { value: "–", hint: "Stav nie je známy", details: "Služba translatorapi neodpovedá" };
   if (run === null) return { value: "Nič", hint: "Žiadna choreografia nebeží" };
+  if (run.run_type === "exercise") {
+    const hint = run.status === "stopped" ? "zastavuje sa" : run.status === "completed" ? "dokončené" : "vykonáva sa";
+    return { value: "Cvičenie", hint };
+  }
   return {
     value: graph?.name ?? "Choreografia",
     hint: `${graph ? stateLabel(graph, run.state_id) : run.state_id}, ${run.status === "waiting" ? "čaká na signál" : "vykonáva sa"}`,

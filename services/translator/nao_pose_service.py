@@ -212,10 +212,13 @@ def fetch_exercise(exercise_id, repetitions_override=None):
 
 
 def play_exercise(exercise_id, repetitions_override=None, stop_on_error=False,
-                  cancelled=None):
-    fetched, error = fetch_exercise(exercise_id, repetitions_override)
-    if error:
-        return None, error
+                  cancelled=None, prepared=None):
+    if prepared is None:
+        fetched, error = fetch_exercise(exercise_id, repetitions_override)
+        if error:
+            return None, error
+    else:
+        fetched = prepared
     frames, repetitions = fetched
     results = []
     for rep in range(repetitions):
@@ -542,19 +545,15 @@ def exercise_run(exercise_id):
         {"repetitions": 3}   ← overrides value stored in config
 
     Response:
-        200 JSON: {exercise_id, repetitions, frames_per_rep, total_poses_sent, results[]}
+        202 JSON: run snapshot with run_id; stop it with POST /run/<run_id>/stop.
     """
     data = request.get_json(silent=True)
     if data is not None and not isinstance(data, dict):
         return jsonify({"error": "JSON object required"}), 400
-    claimed, conflict = choreography_runs.claim_standalone()
-    if not claimed:
-        return jsonify({"error": conflict}), 409
-    try:
-        result, error = play_exercise(exercise_id, (data or {}).get("repetitions"))
-        return _run_response(error or (result, 200))
-    finally:
-        choreography_runs.standalone_lock.release()
+    return _run_response(choreography_runs.start_exercise_run(
+        exercise_id,
+        (data or {}).get("repetitions"),
+    ))
 
 
 def _load_graph(choreography_id):
@@ -577,7 +576,13 @@ def _play_choreography_state(run_id, target, cancelled):
     _robot_run_context.token = run_id
     try:
         if target.get("exercise_id"):
-            return play_exercise(target["exercise_id"], stop_on_error=True, cancelled=cancelled)
+            prepared = target.get("_prepared_exercise")
+            return play_exercise(
+                target["exercise_id"],
+                stop_on_error=prepared is None,
+                cancelled=cancelled,
+                prepared=prepared,
+            )
         return play_direct_state(target, cancelled=cancelled)
     finally:
         del _robot_run_context.token
@@ -589,6 +594,7 @@ choreography_runs = ChoreographyRuns(
     lambda token: release_robot_reservation(token),
     _play_choreography_state,
     app.logger,
+    fetch_exercise,
 )
 
 
